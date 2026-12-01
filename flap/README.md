@@ -9,7 +9,7 @@ builds and hosts them inside flap.sh; nothing here links out to the Covenant app
 | `launcher-ui/` | Launcher page, `/launcher/<launcher>` (`launcher-detail/v1`) | Raise progress against the minimum and the cap, sale end, price range, contributors, reserved or issued token. With Flap's wallet bridge: commit (`contribute`, payable), `finalize` and `claimRefund`, plus the wallet's commitment, refund and allocation. After launch it sends the visitor to the token's vault page. |
 | `vault-ui/` | Token vault page, `/<chain>/<token>/taxinfo` (factory-scoped Vault UI) | Book value, treasury, exit streak, host risk status. Holders: claim sale tokens, redeem in an exit round or after wind-down (exact-amount approval, 1% slippage floor), declare abandonment, release unlocked team tokens. Team wallet only: claim and lower the tap, heartbeat, post a report, wind down. Rules and treasury details: tap, tranches, heartbeat deadline, revenue, redemptions. |
 | `demo/` | | The demo set's two manifests. They use the same component files, bound to the demo factory pair (`demoLauncherFactory`, `demoVaultFactory`: timers in minutes and no graduation requirement), which is where Flap's test launch is. |
-| `packages/` | | The zips Flap receives, and `SHA256SUMS`. There are two sets: production (`covenant-launcher-ui.zip`, `covenant-vault-ui.zip`) and demo (`*-demo.zip`). |
+| `packages/` | | The zips Flap receives, and `SHA256SUMS`. There are two sets: production (`covenant-launcher-ui.zip`, `covenant-vault-ui.zip`) and demo (`*-demo.zip`). Also the contracts pre-audit bundle, `covenant-pre-audit-<commit>.zip` with its `.sha256` (see below). |
 
 `WHAT-TO-TEST.md` is the handoff to Flap: which zip goes with which factory, the test launch, and the test steps.
 
@@ -50,3 +50,16 @@ Flap's template has no local preview for `launcher-detail/v1`.
   actions.
 - Vault source: exactly the four files. Only `@/src/sdk`, `@/src/ui`, `viem` and `lucide-react`. No URLs in messages.
   The host's risk status within the first three blocks. Calls only to the vault and the token.
+
+## Pre-audit bundle
+
+```bash
+flap/scripts/pre-audit-zip.sh [--results-dir DIR]   # BSC_RPC_URL / BSC_TESTNET_RPC_URL default to publicnode
+```
+
+Cuts the contracts bundle for Flap's audit from the committed tree (production contracts, unit, invariant, regression
+and BNB Chain / testnet fork tests, pinned dependency sources, DESIGN, KNOWN-ISSUES, SECURITY and a generated
+`AUDIT-README.md` with scope, commit and commands), leaving out the Four.meme Lite vault and the demo-only code. It then
+unzips the bundle into an empty directory, runs `forge build --sizes` and the full suite with both fork RPCs, writes
+`TEST-RESULTS.md` into it, and only then writes `packages/covenant-pre-audit-<commit>.zip` and its `.sha256`. The
+commit it names is the commit the bundle was cut from.
