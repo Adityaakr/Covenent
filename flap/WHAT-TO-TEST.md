@@ -209,9 +209,10 @@ only in the manifest and in the factory pair in `Component.tsx`'s deployment blo
    finalize). The deployer of CVD sees 3.968 tBNB committed, 500,000,000 tokens and about 0.2068 tBNB at book.
 6. **How it works.** The raise, the five rules, the commission panel, agents (ERC-8004, MCP), this factory's bounds
    (read from `profile()`), and who can change what.
-7. **Commission.** The header strip, launch step 1, the review and How it works all say "about 6% of the trading tax".
-   The receiver is read from the factory. Both testnet factories predate the commission (b90c1b1), so they have no
-   `commissionReceiver()` and the app says "not set on this factory (read from chain)". The audited factory names it.
+7. **Commission.** The header strip, launch step 1, the review and How it works all say 6% of the trading tax, counted
+   after Flap's protocol fee (the same wording as the Launcher and Vault UIs). The wallet is read from the factory.
+   Both testnet factories predate the commission (b90c1b1): they have no `commissionReceiver()`, and the app says
+   "none on this factory (read from chain)". The audited factory names it.
 8. Switch the language to zh and ko. Connect a wallet on another chain: a banner asks to switch, and every write is
    blocked.
 
