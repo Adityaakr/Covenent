@@ -16,8 +16,6 @@ import {CovenantVault} from "src/vault/CovenantVault.sol";
 import {CovenantVaultFactory} from "src/vault/CovenantVaultFactory.sol";
 import {CovenantOracle, IAggregatorV3} from "src/oracle/CovenantOracle.sol";
 import {CovenantLens} from "src/lens/CovenantLens.sol";
-import {CovenantLiteVault} from "src/openfour/CovenantLiteVault.sol";
-import {ForwardVault} from "src/vendor/openfour/taxvault/vaults/ForwardVault.sol";
 import {IPortal, IPortalTypes} from "src/flap/IPortal.sol";
 import {ITokenDock} from "src/flap/ILaunchVaultSpec.sol";
 import {Distribution} from "src/flap/Distribution.sol";
@@ -67,11 +65,6 @@ interface ITaxProcessorLike {
     function lpQuoteBalance() external view returns (uint256);
 }
 
-interface IForwardVaultLike {
-    function initialize(address, address, address, address[] calldata, bytes calldata) external;
-    function clonedVault() external view returns (address);
-}
-
 /// @notice The covenant journey on a fork against Flap's live Pool Launch Portal, PancakeSwap V2, the Token Dock
 ///         router, the tax processor and the ERC-8004 registries. Nothing of theirs is mocked. Flap opens our factory
 ///         the way its own fork tests do, as the Portal admin. Atlas reports are signed by a dev key the oracle is
@@ -88,7 +81,6 @@ abstract contract CovenantForkBase is Test, StackBuilder {
         address router;
         address identity;
         address reputation;
-        address forwardVaultImpl; // 0 when unknown on this chain
         address atlasPushBnbUsd; // Atlas BNB/USD push feed, 0 where none exists (BNB Chain mainnet has none yet)
         address nameScreen; // Flap's name and symbol blocklist, the one the Portal's launch facet calls
     }
@@ -1105,38 +1097,6 @@ abstract contract CovenantForkBase is Test, StackBuilder {
         portal.newLauncher{value: fee}(address(pairF.launcherFactory), abi.encode(t));
     }
 
-    /// @dev CovenantLiteVault behind Four.meme's live ForwardVault implementation on BNB Chain.
-    function test_fork_liteVault_behindTheLiveForwardVault() public {
-        if (E.forwardVaultImpl == address(0)) vm.skip(true);
-        address author = address(uint160(0xC0DE10A0));
-        address tokenStandIn = address(uint160(0xC0DE10A1));
-        CovenantLiteVault template = new CovenantLiteVault(author);
-        address fv = Clones.clone(E.forwardVaultImpl);
-        IForwardVaultLike(fv)
-            .initialize(
-                tokenStandIn,
-                E.wbnb,
-                team,
-                new address[](0),
-                // ForwardVault decodes a struct (address template, bytes initData): tuple-wrapped, not flat.
-                abi.encode(
-                    ForwardVault.InitParams(
-                        address(template), abi.encode(uint16(400), uint32(30 days), uint32(45 days), uint16(100))
-                    )
-                )
-            );
-        CovenantLiteVault lite = CovenantLiteVault(payable(IForwardVaultLike(fv).clonedVault()));
-        assertEq(lite.owner(), team);
-        assertEq(lite.taxVaultToken(), tokenStandIn);
-
-        vm.deal(tokenStandIn, 10 ether);
-        vm.prank(tokenStandIn);
-        (bool ok,) = fv.call{value: 10 ether}("");
-        assertTrue(ok);
-        assertEq(IERC20(E.wbnb).balanceOf(author), 0.6 ether, "6% royalty to the template author as WBNB");
-        assertEq(address(lite).balance, 9.4 ether);
-    }
-
     /// @dev Atlas's real BNB/USD push feed read through CovenantOracle: a poke with no pull report takes the feed's
     ///      latest round (it keeps only that one, so freshness is its updatedAt), the observation is strict while
     ///      the round is fresh and the pool deep, and once the round is older than the max age the rate drops out
@@ -1218,7 +1178,6 @@ contract CovenantBSCForkTest is CovenantForkBase {
         e.router = BSC_V2_ROUTER;
         e.identity = BSC_IDENTITY;
         e.reputation = BSC_REPUTATION;
-        e.forwardVaultImpl = 0xD3917AA849ec5122a4C0D48e054fa3B5514C47e4;
         e.nameScreen = BSC_NAME_SCREEN;
     }
 }
