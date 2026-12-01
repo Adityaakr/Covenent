@@ -6,6 +6,10 @@ import {VaultUISchema, VaultMethodSchema, FieldDescriptor, ApproveAction} from "
 import {State, Tranche, Terms, ICovenantLauncher} from "src/vault/CovenantTypes.sol";
 import {IERC8004Reputation} from "src/agent/IERC8004.sol";
 
+interface ICommissionView {
+    function commissionReceiver() external view returns (address);
+}
+
 /// @notice Flap's two mandatory vault surfaces, kept out of the vault's own code: the disclosure string
 ///         `description()` and the `vaultUISchema()` Flap.sh renders its interaction panel from.
 /// @dev Public library functions run by DELEGATECALL from the vault, so the vault stays under the size limit.
@@ -82,11 +86,28 @@ library CovenantVaultDisplay {
             bps(t.buyTaxBps),
             ", sell ",
             bps(t.sellTaxBps),
-            ") is the treasury's income until ",
+            ")",
+            _commissionText(launcher),
+            " is the treasury's income until ",
             date(end),
             " UTC; after that ",
             tail
         );
+    }
+
+    /// @dev Flap's spec: description() must disclose every commission. The launcher's factory names the receiver.
+    function _commissionText(address launcher) private view returns (string memory) {
+        address r;
+        try ICovenantLauncher(launcher).factory() returns (address f) {
+            try ICommissionView(f).commissionReceiver() returns (address c) {
+                r = c;
+            } catch {}
+        } catch {}
+        if (r == address(0)) return "";
+        return
+            string.concat(
+                ", less the Covenant platform commission Flap pays from it to ", LibString.toHexString(r), ","
+            );
     }
 
     /// @notice A unix time as YYYY-MM-DD (UTC), by the civil-from-days algorithm.

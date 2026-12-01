@@ -6,6 +6,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 
 import {StackBuilder} from "script/lib/StackBuilder.sol";
+import {LibString} from "solady/utils/LibString.sol";
 import {Terms, State} from "src/vault/CovenantTypes.sol";
 import {CovenantProfiles} from "src/launcher/CovenantProfiles.sol";
 import {CovenantLauncher} from "src/launcher/CovenantLauncher.sol";
@@ -77,6 +78,8 @@ interface IForwardVaultLike {
 ///         deployed with (production uses Atlas's signer). One thin subclass per chain, as in Flap's example repo;
 ///         each is skipped when its RPC variable is unset.
 abstract contract CovenantForkBase is Test, StackBuilder {
+    address internal constant COMMISSION = address(0xC0FfEE0000000000000000000000000000c0fFEe);
+
     struct ForkEnv {
         string rpcEnv;
         uint256 chainId;
@@ -135,7 +138,9 @@ abstract contract CovenantForkBase is Test, StackBuilder {
         net.nameScreen = E.nameScreen;
         portal = IPortal(BSC_PORTAL);
         oracle = _deployOracle(vm.addr(atlasKey));
+        _commissionReceiver = COMMISSION; // the production pair takes Flap's platform commission, as on mainnet
         pairF = _deployPair(address(this), net, address(oracle), CovenantProfiles.production(), "production");
+        _commissionReceiver = address(0);
         lens = _deployLens();
 
         // Start every chain from the same gate, as Flap's ForkBase does: creation paused (BNB Chain is paused
@@ -356,6 +361,21 @@ abstract contract CovenantForkBase is Test, StackBuilder {
         _generateTaxAndDispatch(j.token);
         assertGt(j.v.totalRevenue(), rev0, "tax reached the vault through receive()");
         emit log_named_uint("tax revenue to the vault", j.v.totalRevenue() - rev0);
+        // The platform commission: named by the factory, set on the launch, paid by Flap's TaxProcessor in BNB.
+        assertEq(pairF.launcherFactory.commissionReceiver(), COMMISSION);
+        uint256 commission = COMMISSION.balance;
+        assertGt(commission, 0, "Flap paid the platform commission");
+        assertLt(commission, j.v.totalRevenue() - rev0, "a minority of the tax");
+        emit log_named_uint("platform commission (wei)", commission);
+        assertTrue(
+            _has(
+                j.v.description(),
+                string.concat(
+                    "less the Covenant platform commission Flap pays from it to ", LibString.toHexString(COMMISSION)
+                )
+            ),
+            "the vault discloses the commission and its receiver"
+        );
 
         // The agent claims its tap.
         vm.warp(block.timestamp + 1 hours);
@@ -955,11 +975,25 @@ abstract contract CovenantForkBase is Test, StackBuilder {
         );
         vm.expectRevert(abi.encodeWithSelector(CovenantLauncherFactory.NotFlapAddress.selector, other, E.guardian));
         new CovenantLauncherFactory(
-            BSC_PORTAL, other, address(pairF.vaultFactory), E.identity, E.nameScreen, CovenantProfiles.production(), "x"
+            BSC_PORTAL,
+            other,
+            address(pairF.vaultFactory),
+            E.identity,
+            E.nameScreen,
+            CovenantProfiles.production(),
+            "x",
+            address(0)
         );
         vm.expectRevert(abi.encodeWithSelector(CovenantLauncherFactory.NotFlapAddress.selector, other, E.nameScreen));
         new CovenantLauncherFactory(
-            BSC_PORTAL, E.guardian, address(pairF.vaultFactory), E.identity, other, CovenantProfiles.production(), "x"
+            BSC_PORTAL,
+            E.guardian,
+            address(pairF.vaultFactory),
+            E.identity,
+            other,
+            CovenantProfiles.production(),
+            "x",
+            address(0)
         );
         env; // the setUp pair was built from these same values and deployed
         assertEq(pairF.vaultFactory.guardian(), E.guardian);

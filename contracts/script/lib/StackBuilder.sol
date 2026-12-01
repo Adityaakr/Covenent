@@ -58,12 +58,11 @@ abstract contract StackBuilder is CommonBase {
     }
 
     uint256 internal _saltNonce;
+    /// @dev Commission receiver for the launcher factories `_deployPair` builds (zero = none).
+    address internal _commissionReceiver;
 
     /// @notice Deploys the Flap, PancakeSwap and ERC-8004 stand-ins. `guardian` is whoever plays Flap's Guardian.
-    function _deployMockChain(address admin, address guardian, uint256 minPoolQuote)
-        internal
-        returns (Net memory c)
-    {
+    function _deployMockChain(address admin, address guardian, uint256 minPoolQuote) internal returns (Net memory c) {
         MockWBNB wbnb = new MockWBNB();
         MockV2Factory f = new MockV2Factory();
         MockV2Router router = new MockV2Router(address(f), address(wbnb));
@@ -121,7 +120,14 @@ abstract contract StackBuilder is CommonBase {
         });
         p.vaultFactory = new CovenantVaultFactory(predicted, env);
         p.launcherFactory = new CovenantLauncherFactory(
-            c.portal, c.guardian, address(p.vaultFactory), c.identity, c.nameScreen, profile, profileName
+            c.portal,
+            c.guardian,
+            address(p.vaultFactory),
+            c.identity,
+            c.nameScreen,
+            profile,
+            profileName,
+            _commissionReceiver
         );
         require(address(p.launcherFactory) == predicted, "launcher factory address prediction failed");
     }

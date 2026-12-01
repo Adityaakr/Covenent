@@ -63,6 +63,10 @@ contract CovenantLauncherFactory is LauncherFactoryBase {
     ///         The Portal does not expose its address, so it is fixed per chain (`FlapChain.nameScreen`, checked at
     ///         construction). Zero skips the pre-screen, on local chains only.
     address public immutable nameScreen;
+    /// @notice The platform's commission receiver, passed to Flap as `commissionReceiver` in every launch. Flap derives
+    ///         the commission from the launch's tax rate and pays it while dispatching each tax swap, so it reduces the
+    ///         tax that reaches the vault. Fixed at deployment (an audited factory cannot change it). Zero = no commission.
+    address public immutable commissionReceiver;
 
     Profile internal _profile;
     string public profileName;
@@ -99,7 +103,8 @@ contract CovenantLauncherFactory is LauncherFactoryBase {
         address identityRegistry_,
         address nameScreen_,
         Profile memory profile_,
-        string memory profileName_
+        string memory profileName_,
+        address commissionReceiver_
     ) {
         if (hub_ == address(0) || guardian_ == address(0) || vaultFactory_ == address(0)) {
             revert ZeroAddress();
@@ -117,6 +122,7 @@ contract CovenantLauncherFactory is LauncherFactoryBase {
         pairedVaultFactory = vaultFactory_;
         identityRegistry = identityRegistry_;
         nameScreen = nameScreen_;
+        commissionReceiver = commissionReceiver_;
         _profile = profile_;
         profileName = profileName_;
         beacon = address(new UpgradeableBeacon(address(this), address(new CovenantLauncher())));

@@ -340,7 +340,7 @@ contract PreAuditRegressionTest is CovenantTestBase {
         uint256 dead0 = tok.balanceOf(DEAD_ADDR);
         uint256 burned0 = v.saleDustBurned();
         v.burnSaleDust();
-        assertEq(v.saleDustBurned(), dust + stray, "the whole remainder and the stray tokens");
+        assertEq(v.saleDustBurned(), dust, "R-3: only sale dust counts against the sale");
         assertEq(tok.balanceOf(DEAD_ADDR) - dead0, dust + stray - burned0);
         assertEq(tok.balanceOf(address(v)), 0);
         assertLt(v.redeemableSupply(), r0, "they leave R");
@@ -349,6 +349,16 @@ contract PreAuditRegressionTest is CovenantTestBase {
             v.lockedTeam(),
             "dock holds only team tokens"
         );
+
+        // R-3: with every sale token claimed or burned, a later stray still burns (it used to underflow for good).
+        uint256 stray2 = tok.balanceOf(bob) / 10;
+        vm.prank(bob);
+        tok.transfer(address(v), stray2);
+        assertEq(v.burnSaleDust(), stray2, "a later stray burns");
+        assertEq(v.saleDustBurned(), dust, "and does not count against the sale");
+        assertEq(tok.balanceOf(address(v)), 0);
+        vm.expectRevert(CovenantVault.NothingToClaim.selector);
+        v.burnSaleDust();
 
         // The BNB side: the launcher's buffer goes to the treasury once every refund is out.
         address[4] memory who = [alice, bob, carol, whale];

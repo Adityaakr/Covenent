@@ -294,7 +294,7 @@ contract LauncherTest is CovenantTestBase {
         Profile memory p = prod.launcherFactory.profile();
         vm.expectRevert(abi.encodeWithSelector(CovenantLauncherFactory.NotPaired.selector, address(prod.vaultFactory)));
         new CovenantLauncherFactory(
-            chain.portal, guardian, address(prod.vaultFactory), chain.identity, chain.nameScreen, p, "x"
+            chain.portal, guardian, address(prod.vaultFactory), chain.identity, chain.nameScreen, p, "x", address(0)
         );
     }
 

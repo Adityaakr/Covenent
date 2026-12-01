@@ -472,20 +472,20 @@ contract FlapReReviewTest is CovenantTestBase {
             Profile memory p = CovenantProfiles.production();
             address anyVf = address(prod.vaultFactory);
             vm.expectRevert(abi.encodeWithSelector(CovenantLauncherFactory.NotFlapAddress.selector, guardian, guard));
-            new CovenantLauncherFactory(hub, guardian, anyVf, address(0), screen, p, "x");
+            new CovenantLauncherFactory(hub, guardian, anyVf, address(0), screen, p, "x", address(0));
             vm.expectRevert(abi.encodeWithSelector(CovenantLauncherFactory.NotFlapAddress.selector, chain.portal, hub));
-            new CovenantLauncherFactory(chain.portal, guard, anyVf, address(0), screen, p, "x");
+            new CovenantLauncherFactory(chain.portal, guard, anyVf, address(0), screen, p, "x", address(0));
             vm.expectRevert(abi.encodeWithSelector(CovenantLauncherFactory.NotFlapAddress.selector, address(0), screen));
-            new CovenantLauncherFactory(hub, guard, anyVf, address(0), address(0), p, "x");
+            new CovenantLauncherFactory(hub, guard, anyVf, address(0), address(0), p, "x", address(0));
             vm.expectRevert(
                 abi.encodeWithSelector(CovenantLauncherFactory.NotFlapAddress.selector, chain.nameScreen, screen)
             );
-            new CovenantLauncherFactory(hub, guard, anyVf, address(0), chain.nameScreen, p, "x");
+            new CovenantLauncherFactory(hub, guard, anyVf, address(0), chain.nameScreen, p, "x", address(0));
 
             address predicted = vm.computeCreateAddress(address(this), vm.getNonce(address(this)) + 1);
             CovenantVaultFactory vf = new CovenantVaultFactory(predicted, env);
             CovenantLauncherFactory lf =
-                new CovenantLauncherFactory(hub, guard, address(vf), address(0), screen, p, "x");
+                new CovenantLauncherFactory(hub, guard, address(vf), address(0), screen, p, "x", address(0));
             assertEq(address(lf), predicted, "Flap's own addresses deploy");
         }
     }

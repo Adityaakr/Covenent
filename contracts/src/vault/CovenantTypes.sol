@@ -123,6 +123,7 @@ struct VaultEnv {
 /// @notice What a vault reads from its launcher at launch.
 interface ICovenantLauncher {
     function terms() external view returns (Terms memory);
+    function factory() external view returns (address);
     function profile() external view returns (Profile memory);
     function launching() external view returns (bool);
     function state() external view returns (State);

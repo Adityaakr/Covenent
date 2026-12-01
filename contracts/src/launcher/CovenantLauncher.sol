@@ -18,6 +18,10 @@ import {CovenantTermsLib} from "src/launcher/CovenantTermsLib.sol";
 import {FlapChain} from "src/launcher/IFlapPreflight.sol";
 
 /// @notice Local stand-in Portals name their token implementation (Flap's chains use `FlapChain.TAX_TOKEN_IMPL`).
+interface ICommissionSource {
+    function commissionReceiver() external view returns (address);
+}
+
 interface ITokenImplSource {
     function tokenImpl() external view returns (address);
 }
@@ -433,6 +437,8 @@ contract CovenantLauncher is LauncherBase, Initializable, ReentrancyGuard {
             )
         });
         p.exemptAddrs = new address[](0);
+        // The platform commission named by this launcher's factory (zero = none); Flap pays it from the tax.
+        p.commissionReceiver = ICommissionSource(factory).commissionReceiver();
         (p.extensionID, p.extensionData) = LaunchExtensionHelper.encodeCreator(creator);
     }
 

@@ -70,12 +70,22 @@ contract Deploy is Script, StackBuilder {
         // Pull mode needs the feed id from Atlas onboarding; with a push feed it is optional (pokes without a pull
         // report read the push feed). The id is fixed at deployment, so pass it now if a pull key is coming.
         c.feed = bytes4(vm.envOr("ATLAS_BNB_USD_FEED_ID", bytes("")));
-        require(c.feed != bytes4(0) || c.pushFeed != address(0), "ATLAS_BNB_USD_FEED_ID is required without a push feed");
+        require(
+            c.feed != bytes4(0) || c.pushFeed != address(0), "ATLAS_BNB_USD_FEED_ID is required without a push feed"
+        );
         if (c.feed == bytes4(0)) c.feed = DEV_BNB_USD_FEED; // no pull reports expected; any signed report would fail the signer check
         c.signer = vm.envOr("ATLAS_SIGNER", ATLAS_PROD_SIGNER);
         c.pushAge = vm.envOr("ATLAS_PUSH_MAX_AGE", uint256(1 hours));
         c.withDemo = vm.envOr("DEPLOY_DEMO_FACTORY", c.chainId == 97);
         c.liteAuthor = vm.envOr("LITE_AUTHOR", c.deployer);
+        // The platform commission receiver is fixed in the audited factory: BNB Chain needs it named explicitly
+        // (use a multisig); on testnet it defaults to none.
+        if (c.chainId == 56) {
+            address cr = vm.envAddress("COMMISSION_RECEIVER");
+            require(
+                cr != address(0) && cr != c.deployer, "COMMISSION_RECEIVER: a multisig, not zero or the deployer key"
+            );
+        }
     }
 
     function _net(uint256 id) internal view returns (Net memory net) {
@@ -94,6 +104,7 @@ contract Deploy is Script, StackBuilder {
     }
 
     function _deploy(Config memory c, Net memory net) internal returns (Result memory r) {
+        _commissionReceiver = vm.envOr("COMMISSION_RECEIVER", address(0));
         vm.startBroadcast(c.key);
         r.oracle = new CovenantOracle(c.feed, c.signer, c.pushFeed, c.pushAge);
         r.prod = _deployPair(c.deployer, net, address(r.oracle), CovenantProfiles.production(), "production");

@@ -753,7 +753,7 @@ contract CovenantVault is DirectLaunchVaultBase, IStrategy, Initializable, Reent
         uint256 stray = IERC20(taxToken).balanceOf(address(this));
         amount = dust + stray;
         if (amount == 0) revert NothingToClaim();
-        uint256 total = saleDustBurned + amount;
+        uint256 total = saleDustBurned + dust; // R-3: strays are not sale tokens, so they never count against A
         saleDustBurned = total;
         if (dust > 0) ITokenDock(_getTokenDockRouter()).withdraw(taxToken, dust, DEAD);
         if (stray > 0) taxToken.safeTransfer(DEAD, stray);
