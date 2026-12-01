@@ -64,7 +64,12 @@ needs a Workbench Preview with the wallet bridge. Without the bridge the page is
    - Minimum and cap both read 3.9682 tBNB, plus sale end (2026-11-26 18:59 UTC), 1 contributor, 500,000,000 tokens
      for sale and one sale price, "0.007936 tBNB per 1M tokens" (prices under 0.000001 per token read per 1M).
    - The split reads "90% of the accepted raise seeds the PancakeSwap pool … the other 10% goes to the covenant
-     vault's treasury" (from `poolAmount / saleAmount`). Below it: the vault rules, the tax period and Flap's Guardian.
+     vault's treasury" (from `poolAmount / saleAmount`). Below it: the vault rules, the tax period, the platform
+     commission box and Flap's Guardian.
+   - The box titled "Platform commission: 6% of the trading tax" says that Flap pays 6% of the token's trading tax
+     (counted after Flap's protocol fee) in BNB to the Covenant commission wallet named by the Launcher's factory. It
+     also says that the factory fixed that wallet at deployment, that the vault page shows it, and that a factory
+     deployed without a wallet takes no commission.
    - The token shows `0xcd4c…7777`, and "Open the vault page" redirects to `/bnb-testnet/<token>/taxinfo`.
    - The wallet section shows your commitment, sale tokens and refund. An exactly-filled raise has no refund.
 2. **Artifact preview with no Launcher:** it shows "Open a Covenant Launcher from this factory…".
@@ -86,6 +91,11 @@ needs a Workbench Preview with the wallet bridge. Without the bridge the page is
    Ended.
 2. Metrics: book value in BNB per token, treasury (free BNB) and exit streak progress, with the streak length read
    from the vault ("3 min" on CVD).
+   - Below them, the "Platform commission" row. The receiver comes from the vault's `description()` on chain:
+     - With a receiver: "6% of the trading tax", plus the receiver address. The commission is paid by Flap in BNB from
+       the tax left after Flap's protocol fee, and it never reaches the treasury.
+     - CVD: "None". Its factories predate the commission (`contracts/deployments/97.json`), so its `description()`
+       names no receiver and its tax processor reads `commissionBps` 0. A vault whose tax has ended reads "None now".
 3. Holder actions:
    - Claim sale tokens: shown when the wallet has an allocation. The test launch's only contributor (the deployer)
      has already claimed, so this appears only for a new demo raise.
@@ -104,12 +114,30 @@ needs a Workbench Preview with the wallet bridge. Without the bridge the page is
    - tap budget and cap, tap paid and owed;
    - each tranche's multiple and progress, and the team tokens;
    - the heartbeat deadline, or how the covenant ended;
+   - the platform commission sentence (6% of the tax after Flap's fee to the wallet above, or none on this vault);
    - how the tap accrues, the unlock rule (window and cliff from the vault: 2 min, no cliff on CVD), the trading tax
      ("buy 1%, sell 1% … until 2126-11-02 UTC" on CVD, parsed from the vault's `description()`);
    - treasury at launch, revenue and redemptions, the contract addresses, and what Flap's Guardian can do.
 7. In a cooldown, the countdown runs to `roundEnd + cooldown`, also before any transaction has written
    `cooldownEnd`.
 6. On the wrong network, every write is blocked with a message.
+
+## Platform commission (Flap's 6% rule)
+
+Flap asks that the recommended commission, 6% of the trading tax, be disclosed clearly in the UI on Flap. On a launch,
+the launcher factory's immutable `commissionReceiver` is passed to the Portal as `commissionReceiver`. Flap writes it
+and the rate into the token's tax processor (`commissionReceiver()`, `commissionBps()`). Flap then pays the commission
+in BNB on each dispatch, out of the tax left after Flap's protocol fee. On the testnet fork journey (1% buy and sell
+tax), `commissionBps` was 600: the commission was exactly 6% of the tax after Flap's 10% fee, which is 5.4% of the
+whole tax.
+
+The Vault UI may read only the vault, the token and the factory (Flap's `vault:check` blocks reads on the tax
+processor), and the Launcher UI only Launcher getters. So both UIs state the 6% as text. The Vault UI reads the
+receiver from the vault's `description()`, which discloses it. Adding contract views for the receiver and the rate
+(on the vault and the Launcher) is a follow-up, after the audit.
+
+The four zips were rebuilt on template `main` 963c83c (runtime 0.1.51). `vault:check`, `vault:e2e`,
+`vault:verify-package` and `launcher:package` (which reruns `launcher:check-source`) pass for both sets.
 
 ## Workbench findings resolved
 

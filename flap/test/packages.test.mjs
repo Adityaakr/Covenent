@@ -136,3 +136,22 @@ test("committed packages match SHA256SUMS and the sources in this folder", () =>
     same(zip, `src/vaults/${folder}/manifest.json`, manifest);
   }
 });
+
+test("the Vault UI parses the tax and the commission from description(), with and without a commission", () => {
+  const source = fs.readFileSync(flap("vault-ui/Component.tsx"), "utf8");
+  const literal = start => new Function("return " + source.match(new RegExp("(" + start + "[^\\n]*?/)\\.exec"))[1])();
+  const tax = literal("/Trading tax \\\\\\(buy");
+  const commission = literal("/less the Covenant platform commission");
+  // The sentence CovenantVaultDisplay writes, as on the CVD vault (no commission) and on the fork journey's vault.
+  const receiver = "0xc0ffee0000000000000000000000000000c0ffee";
+  const plain = "Trading tax (buy 1%, sell 1%) is the treasury's income until 2126-11-02 UTC; after that";
+  const withCommission = `Trading tax (buy 1%, sell 2.5%), less the Covenant platform commission Flap pays from it to ${receiver}, is the treasury's income until 2126-11-11 UTC; after that`;
+  assert.deepEqual(tax.exec(plain).slice(1), ["1%", "1%", "2126-11-02"]);
+  assert.deepEqual(tax.exec(withCommission).slice(1), ["1%", "2.5%", "2126-11-11"]);
+  assert.equal(commission.exec(plain), null);
+  assert.equal(commission.exec(withCommission)[1], receiver);
+  // The contract still writes the clause this way.
+  const display = fs.readFileSync(path.join(root, "contracts/src/vault/CovenantVaultDisplay.sol"), "utf8");
+  assert.match(display, /", less the Covenant platform commission Flap pays from it to "/);
+  assert.match(display, /" is the treasury's income until "/);
+});

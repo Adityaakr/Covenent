@@ -80,7 +80,9 @@
     "guardian": "Flap's Guardian can upgrade this Launcher, which holds the committed BNB until finalize, and the vault: an upgrade replaces the code that guards the funds.",
     "perToken": "per token",
     "perMillionTokens": "per 1M tokens",
-    "retryAfter": "After that, a refused launch fails the raise and every commitment refunds in full."
+    "retryAfter": "After that, a refused launch fails the raise and every commitment refunds in full.",
+    "commissionTitle": "Platform commission: 6% of the trading tax",
+    "commission": "Flap pays 6% of this token's trading tax (counted after Flap's own protocol fee) in BNB to the Covenant platform commission wallet that this Launcher's factory names. That share does not reach the vault treasury. The factory set the wallet when it was deployed and nobody can change it. The token's vault page shows the wallet; a factory deployed without one takes no commission, and the vault page then says so."
   },
   "zh": {
     "title": "契约发射募资",
@@ -163,7 +165,9 @@
     "guardian": "Flap 的 Guardian 可以升级该 Launcher（结算前保管认购的 BNB）和金库：升级会替换保护资金的代码。",
     "perToken": "每枚代币",
     "perMillionTokens": "每 100 万枚代币",
-    "retryAfter": "此后若发射被拒绝，募资失败，所有认购全额退款。"
+    "retryAfter": "此后若发射被拒绝，募资失败，所有认购全额退款。",
+    "commissionTitle": "平台佣金：交易税的 6%",
+    "commission": "Flap 会把该代币交易税的 6%（按扣除 Flap 自身协议费后的部分计算）以 BNB 支付给该发行合约的工厂指定的 Covenant 平台佣金钱包。这部分不会进入金库。该钱包在工厂部署时设定，任何人都无法更改。代币的金库页面会显示该钱包；部署时未设定钱包的工厂不收取佣金，金库页面也会如此说明。"
   },
   "ko": {
     "title": "Covenant 모금",
@@ -246,6 +250,8 @@
     "guardian": "Flap의 Guardian은 정산 전까지 참여한 BNB를 보관하는 이 Launcher와 금고를 업그레이드할 수 있습니다. 업그레이드는 자금을 지키는 코드를 교체합니다.",
     "perToken": "토큰당",
     "perMillionTokens": "토큰 100만 개당",
-    "retryAfter": "그 뒤에 출시가 거부되면 모금은 실패하고 모든 참여 금액이 전액 환불됩니다."
+    "retryAfter": "그 뒤에 출시가 거부되면 모금은 실패하고 모든 참여 금액이 전액 환불됩니다.",
+    "commissionTitle": "플랫폼 수수료: 거래세의 6%",
+    "commission": "Flap은 이 토큰 거래세의 6%(Flap 자체 프로토콜 수수료를 뺀 부분 기준)를 이 런처의 팩토리가 지정한 Covenant 플랫폼 수수료 지갑에 BNB로 지급합니다. 이 부분은 금고로 들어가지 않습니다. 지갑은 팩토리 배포 때 정해졌으며 누구도 바꿀 수 없습니다. 토큰의 금고 페이지에 지갑이 표시되며, 지갑 없이 배포된 팩토리는 수수료를 받지 않고 금고 페이지에도 그렇게 표시됩니다."
   }
 }

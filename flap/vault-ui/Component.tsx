@@ -21,8 +21,15 @@ type Covenant = {
   heartbeatDeadline: bigint; abandonable: boolean;
   tapUsdPer30d: bigint; tapCapPer30d: bigint; owedTeam: bigint; tapPaid: bigint;
   unlockWindow: number; lockedTeam: bigint; unlockedUnreleased: bigint; teamReleased: bigint;
-  tranches: Tranche[]; windDownCause: number | null; reportsPosted: bigint | null;
+  tranches: Tranche[]; windDownCause: number | null; reportsPosted: bigint | null; commission: Commission | null;
 };
+/**
+ * Flap's platform commission as the vault's description() discloses it: the receiver named by the launcher's factory
+ * (immutable), or null when the factory names none. Flap pays it in BNB from the trading tax while dispatching, so it
+ * never reaches the treasury. The rate lives in the token's tax processor, which a Vault UI may not read (vault:check
+ * allows only the vault, token and factory), so the UI states it as text.
+ */
+type Commission = { receiver: Hex | null };
 type Holder = { claimable: bigint; balance: bigint; allowance: bigint };
 type ActionKey = "claimTokens" | "approve" | "redeem" | "declareAbandoned" | "releaseTeam" | "claimTap" | "heartbeat" | "lowerTap" | "postReport" | "windDown";
 
@@ -71,10 +78,19 @@ function utcTime(seconds: bigint) {
   return new Date(Number(seconds) * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC";
 }
 
+/** The commission clause of CovenantVaultDisplay._commissionText; null when the description could not be read. */
+function parseCommission(text: string | null): Commission | null {
+  if (!text) return null;
+  const named = /less the Covenant platform commission Flap pays from it to (0x[0-9a-fA-F]{40})/.exec(text);
+  return { receiver: named && !ZERO.test(named[1]) ? named[1] as Hex : null };
+}
+
 /** The tax sentence of CovenantVaultDisplay._taxText (rates and end date from the launcher's terms). */
 function parseTax(text: string | null): Tax | null {
   if (!text) return null;
-  const live = /Trading tax \(buy ([0-9.]+%), sell ([0-9.]+%)\) is the treasury's income until (\d{4}-\d{2}-\d{2}) UTC/.exec(text);
+  // A vault whose launcher factory names a commission receiver adds ", less the Covenant platform commission … to 0x…,"
+  // between the rates and "is the treasury's income".
+  const live = /Trading tax \(buy ([0-9.]+%), sell ([0-9.]+%)\)(?:, less [^,]*,)? is the treasury's income until (\d{4}-\d{2}-\d{2}) UTC/.exec(text);
   if (live) return { buy: live[1], sell: live[2], end: live[3], ended: false };
   const ended = /Trading tax ended on (\d{4}-\d{2}-\d{2}) UTC/.exec(text);
   return ended ? { buy: "", sell: "", end: ended[1], ended: true } : null;
@@ -113,6 +129,7 @@ export default function CovenantVault(_props: VaultComponentProps) {
   const read = useCallback(<T,>(functionName: string, args: readonly unknown[] = []) =>
     sdk.readContract<T>({ contract: "vault", address: context.vaultAddress, abi: vaultAbi, functionName, args }), [context.vaultAddress, sdk]);
 
+
   const loadData = useCallback(async () => {
     const current = ++revision.current;
     if (!validVault) { setCovenant(null); setHolder(null); setLoading(false); setReadError(t("errors.binding")); return; }
@@ -144,7 +161,7 @@ export default function CovenantVault(_props: VaultComponentProps) {
         cliff: Number(cliff), launchedAt, disclosurePaused, tax: parseTax(description), heartbeatDeadline, abandonable,
         tapUsdPer30d, tapCapPer30d, owedTeam, tapPaid, unlockWindow: Number(unlockWindow), lockedTeam, unlockedUnreleased, teamReleased,
         tranches: tranches.map(([amount, multiple, progress, unlocked]) => ({ amount, multiple, progress, unlocked })),
-        windDownCause: windDownCause === null ? null : Number(windDownCause), reportsPosted,
+        windDownCause: windDownCause === null ? null : Number(windDownCause), reportsPosted, commission: parseCommission(description),
       });
       if (context.userAddress && !wallet.isWrongNetwork) {
         const user = context.userAddress;
@@ -250,6 +267,12 @@ export default function CovenantVault(_props: VaultComponentProps) {
   const trancheText = !covenant ? "" : covenant.cliff > 0
     ? t("notices.tranchesCliff", undefined, { window: span(covenant.unlockWindow, t), date: utcTime(covenant.launchedAt + BigInt(covenant.cliff)) })
     : t("notices.tranchesNoCliff", undefined, { window: span(covenant.unlockWindow, t) });
+  // Option B (no contract view yet): the receiver is read from description(); the rate is Flap's published 6%.
+  const commission = covenant?.commission ?? null;
+  const hasCommission = !!commission?.receiver;
+  const commissionValue = !commission ? t("states.commissionUnknown") : covenant?.tax?.ended ? t("states.commissionEnded") : hasCommission ? t("values.commission") : t("states.commissionNone");
+  const commissionDetail = !commission ? t("hints.commissionUnknown") : covenant?.tax?.ended ? t("hints.commissionEnded")
+    : hasCommission && commission.receiver ? <>{t("hints.commissionPaidTo")} <AddressLink address={commission.receiver} explorerBaseUrl={context.explorerBaseUrl} /></> : t("hints.commissionNone");
   const causeLabel = covenant?.windDownCause === 1 ? t("labels.causeTeam") : covenant?.windDownCause === 2 ? t("labels.causeGuardian") : covenant?.windDownCause === 3 ? t("labels.causeAbandoned") : null;
 
   return <div className="w-full min-w-0 space-y-4">
@@ -268,6 +291,8 @@ export default function CovenantVault(_props: VaultComponentProps) {
           <Metric label={t("labels.treasury")} value={covenant ? bnb(covenant.freeTreasury) : "—"} hint={t("units.bnb")} />
           <Metric label={t("labels.exitStreak")} value={streakPct === null ? "—" : streakPct + "%"} hint={t("hints.exitStreak", undefined, { streak: streakText })} />
         </div>
+
+        {covenant ? <DataRow className="rounded-[14px] border border-white/10 bg-black/30 px-3 sm:px-4" label={t("labels.commission")} value={commissionValue} detail={commissionDetail} /> : null}
 
         <section aria-label={t("sections.holder")} className="space-y-3 rounded-[14px] border border-white/10 bg-black/30 p-3 sm:p-4">
           <h3 className="text-sm font-semibold text-white">{t("sections.holder")}</h3>
@@ -357,6 +382,7 @@ export default function CovenantVault(_props: VaultComponentProps) {
             <DataRow label={t("labels.heartbeat")} value={state === 5 ? (causeLabel ?? t("states.windDown")) : covenant.heartbeatDeadline > nowSec ? <Countdown targetTimeMs={Number(covenant.heartbeatDeadline) * 1000} /> : t("states.lapsed")} detail={t("hints.heartbeat")} />
             <DataRow label={t("labels.treasuryRaised")} value={bnb(covenant.treasuryRaised) + " " + t("units.bnb")} detail={t("labels.revenue") + " " + bnb(covenant.totalRevenue) + " · " + t("labels.redeemed") + " " + bnb(covenant.totalRedeemed)} />
             <p className="text-xs leading-6 text-white/55">{taxText}</p>
+            <p className="text-xs leading-6 text-white/55">{hasCommission ? t("notices.commission") : commission ? t("notices.commissionNone") : t("hints.commissionUnknown")}</p>
             <DataRow label={t("labels.redeemableSupply")} value={formatTokenAmount(covenant.redeemableSupply, 18, 0)} />
             {covenant.reportsPosted !== null ? <DataRow label={t("labels.reports")} value={covenant.reportsPosted.toString()} /> : null}
             <DataRow label={t("labels.teamWallet")} value={<AddressLink address={covenant.teamWallet} explorerBaseUrl={context.explorerBaseUrl} />} />

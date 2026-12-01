@@ -393,6 +393,11 @@ export function Launcher({ context, messages: m, host }: LauncherProps) {
               ? m.split.replace("{pool}", poolPct).replace("{vault}", vaultPct) : m.splitUnknown}</p>
             <p style={muted}>{m.rules}</p>
             <p style={muted}>{m.tax}</p>
+            <div role="note" aria-label={m.commissionTitle}
+              style={{ border: "1px solid " + line, borderLeft: "3px solid " + warn, borderRadius: 8, background: raised, padding: "10px 12px" }}>
+              <p style={{ margin: 0, fontSize: 14, fontWeight: 600 }}>{m.commissionTitle}</p>
+              <p style={{ ...muted, marginTop: 4 }}>{m.commission}</p>
+            </div>
             <p style={muted}>{m.guardian}</p>
 
             {awaitingFinalize && (
