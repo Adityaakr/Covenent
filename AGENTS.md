@@ -22,7 +22,7 @@ contracts/   Foundry (Solidity 0.8.26). src/{launcher,vault,oracle,lens,openfour
 server/      TypeScript, Node 22, pnpm, viem, Hono. src/{api,keeper,covenant,atlas,sim,abi}, agents/{issuer,investor}, mcp/
 web/         Next.js 16 app router, React 19, Tailwind 4, wagmi + viem, Privy. Landing at / (src/landing), docs at /docs
              (src/docs), app at /app
-flap/        Covenant's Launcher UI and Vault UI packages for flap.sh, on Flap's component template (flap/README.md)
+flap/        Covenant's Launcher UI, Vault UI and Mini App packages for flap.sh, on Flap's component template (flap/README.md)
 scripts/     dev-all.sh (whole local stack), dev-up/dev-down (chain + deploy), dev-demo (scenes), dev-abi, dev-funds
 docs/        DESIGN.md, DEPLOY.md, landing/, assets/ (README images)
 ```

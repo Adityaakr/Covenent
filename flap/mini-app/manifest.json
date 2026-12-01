@@ -1,0 +1,123 @@
+{
+  "schemaVersion": 2,
+  "mode": "mini-app",
+  "appModel": "standalone",
+  "slug": "covenant",
+  "artifactId": "vaultui_covenant_01M8QW6Z964H6DF5DSCQHZPS0Q",
+  "name": "covenant",
+  "displayTitle": {
+    "en": "Covenant",
+    "zh": "Covenant 契约"
+  },
+  "match": {
+    "bindings": []
+  },
+  "i18n": [
+    "en",
+    "zh",
+    "ko"
+  ],
+  "walletChains": [
+    97
+  ],
+  "walletContracts": [
+    {
+      "id": "flap-portal",
+      "chainId": 97,
+      "address": "0x000042108465206185A077Edc3F3fd2b49060000",
+      "allow": [
+        "function newLauncher(address launcherFactory, bytes data) payable returns (address launcher)"
+      ],
+      "read": [
+        "function SALT_LOCK_FEE() view returns (uint256)"
+      ],
+      "maxValueWei": "10000000000000000"
+    },
+    {
+      "id": "covenant-lens",
+      "chainId": 97,
+      "address": "0x21DA47FC79DaF6479A1703aab1E5fc18B5bFa6b4",
+      "read": [
+        "function list(address launcherFactory, uint256 offset, uint256 limit) view returns (address[] launchers, uint256 total)",
+        "function statuses(address[] launchers) view returns ((address launcher, address vault, address token, address pair, uint8 state, uint256 committed, uint256 accepted, uint256 minRaise, uint256 cap, uint64 saleDeadline, uint256 contributorCount, uint256 treasury, uint256 owedTeam, uint256 bookValue, uint256 salePriceBnb, uint256 spotBnb, uint256 lastTwapBnb, int256 premiumBps, uint256 redeemableSupply, uint256 lockedTeam, uint256 totalRevenue, uint256 tapPaid, uint256 totalRedeemed, uint256 tapUsdPer30d, uint256 tapCapPer30d, uint256 lastBnbUsd, bool disclosurePaused, uint256 exitStreak, uint256 exitStreakNeeded, uint64 roundEnd, uint64 cooldownEnd, uint64 roundsOpened, uint64 lastHeartbeat, uint256 heartbeatDeadline, bool abandonable, uint64 lastObservedAt, uint256 nextPokeAt, bool lastTrusted, bool lastStrict, bool lastAtlas, bool lastDeep, uint256 usdSalePrice, (uint256 amount, uint256 multiple, uint256 progress, uint256 window, bool unlocked, uint256 targetUsd)[] tranches, address teamWallet, uint256 agentId)[] out)",
+        "function downside(address vault, address holder, uint256 tokens) view returns ((uint256 tokens, uint256 redeemNow, uint256 atBookGross, uint256 atBookNet, uint256 bookValue, uint256 floorBpsOfSale, uint256 spendPer30d, uint256 runwayDays, uint256 floorIn12MonthsBpsOfSale) d)",
+        "function issuer(address vault) view returns ((address teamWallet, uint256 agentId, address identityRegistry, address reputationRegistry, bool agentBound, address agentOwner, string agentURI, uint256 outcomesFromThisVault, uint64 lastHeartbeat, uint256 heartbeatDeadline, uint256 reportsPosted) i)"
+      ]
+    },
+    {
+      "id": "launcher-factory",
+      "chainId": 97,
+      "address": "0x528374FeF9da2C31C646E59AE19EB2aE18b7a0DF",
+      "read": [
+        "function profile() view returns ((uint32 minSaleDuration, uint32 maxSaleDuration, uint32 minExitStreak, uint32 maxExitStreak, uint32 minRoundLength, uint32 minCooldown, uint32 minHeartbeat, uint32 maxHeartbeat, uint32 minUnlockWindow, uint32 maxCliff, uint32 minPokeGap, uint32 maxStep, uint32 staleAfter, uint32 antiFarmerDuration, bool requireGraduation, uint32 launchRetryWindow))",
+        "function profileName() view returns (string)",
+        "function commissionReceiver() view returns (address)",
+        "function checkTerms((string name, string symbol, string meta, bytes32 salt, uint256 totalSupply, uint16 saleBps, uint16 poolBps, uint16[] trancheBps, uint16[] trancheMultiple, uint256 minRaise, uint256 cap, uint32 saleDuration, uint16 buyTaxBps, uint16 sellTaxBps, uint32 taxDuration, address teamWallet, uint256 tapUsdPer30d, uint16 tapCapBps, uint32 cliff, uint32 unlockWindow, uint32 exitStreak, uint32 roundLength, uint32 cooldown, uint16 exitFeeBps, uint32 heartbeat, uint256 agentId, address reportRelayer) t) view",
+        "function minRaiseFor(uint256 totalSupply, uint16 saleBps, uint16 poolBps) view returns (uint256 minRaise, uint256 minSeed, uint256 floorUsd, uint256 quotePriceUsd, bool graduation, uint256 marginBps)"
+      ],
+      "resolvedContracts": [
+        {
+          "id": "launcher",
+          "resolver": "function launcherAt(uint256 i) view returns (address)",
+          "allow": [
+            "function contribute() payable",
+            "function finalize()",
+            "function claimRefund()"
+          ],
+          "read": [
+            "function terms() view returns ((string name, string symbol, string meta, bytes32 salt, uint256 totalSupply, uint16 saleBps, uint16 poolBps, uint16[] trancheBps, uint16[] trancheMultiple, uint256 minRaise, uint256 cap, uint32 saleDuration, uint16 buyTaxBps, uint16 sellTaxBps, uint32 taxDuration, address teamWallet, uint256 tapUsdPer30d, uint16 tapCapBps, uint32 cliff, uint32 unlockWindow, uint32 exitStreak, uint32 roundLength, uint32 cooldown, uint16 exitFeeBps, uint32 heartbeat, uint256 agentId, address reportRelayer))",
+            "function contributions(address account) view returns (uint256 amount)",
+            "function refundOf(address account) view returns (uint256)",
+            "function allocationOf(address account) view returns (uint256)",
+            "function previewCommit(address account, uint256 amount) view returns (uint256 keep, uint256 tokens, uint256 refund)",
+            "function launchRetryUntil() view returns (uint256)",
+            "function expectedToken() view returns (address)",
+            "function saleAmount() view returns (uint256)",
+            "function poolAmount() view returns (uint256)",
+            "function refunded(address account) view returns (bool done)"
+          ],
+          "maxValueWei": "100000000000000000000"
+        }
+      ]
+    },
+    {
+      "id": "vault-factory",
+      "chainId": 97,
+      "address": "0xAbb9811f529B793c86848211522B789071671ebC",
+      "read": [
+        "function launcherFactory() view returns (address)"
+      ],
+      "resolvedContracts": [
+        {
+          "id": "vault",
+          "resolver": "function predictVault(address token) view returns (address)",
+          "allow": [
+            "function claimTokens()",
+            "function declareAbandoned()"
+          ],
+          "read": [
+            "function launcher() view returns (address)",
+            "function claimableTokens(address account) view returns (uint256)",
+            "function description() view returns (string)"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "flap-tax-token",
+      "chainId": 97,
+      "address": "0x7777c57ff7dc441c1715b2e36fa581c48B782222",
+      "read": [
+        "function totalSupply() view returns (uint256)"
+      ]
+    },
+    {
+      "id": "erc8004-identity",
+      "chainId": 97,
+      "address": "0x8004A818BFB912233c491871b3d84c89A494BD9e",
+      "read": [
+        "function ownerOf(uint256 agentId) view returns (address)"
+      ]
+    }
+  ]
+}

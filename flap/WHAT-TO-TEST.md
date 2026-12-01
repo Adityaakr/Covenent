@@ -1,7 +1,7 @@
 # Covenant on flap.sh: what to send Flap and what to test
 
 Chain: BSC Testnet (97). All addresses come from `contracts/deployments/97.json`. Checksums are in
-`flap/packages/SHA256SUMS`.
+`flap/packages/SHA256SUMS` (Launcher UI and Vault UI) and `flap/packages/covenant-mini-app.sha256` (Mini App).
 
 ## Production set and demo set
 
@@ -138,6 +138,90 @@ receiver from the vault's `description()`, which discloses it. Adding contract v
 
 The four zips were rebuilt on template `main` 963c83c (runtime 0.1.51). `vault:check`, `vault:e2e`,
 `vault:verify-package` and `launcher:package` (which reruns `launcher:check-source`) pass for both sets.
+
+## Mini App (Covenant Flap App)
+
+A standalone Mini App v2 at `/apps/{slug}`, built on the template's `main` (Mini App v2 moved there from
+`feat/mini-app-v2`; `app:package` accepts only official main). It needs no Launcher, token or vault binding. Every number
+is read from the chain through the reviewed `walletContracts` below.
+
+| | Production | Demo (use for the preview) |
+|---|---|---|
+| Zip | `covenant-mini-app.zip` | `covenant-mini-app-demo.zip` |
+| Slug | `covenant` | `covenant-demo` |
+| artifactId | `vaultui_covenant_01M8QW6Z964H6DF5DSCQHZPS0Q` | `vaultui_covenant-demo_01M8QWN8WQVDETNVM7VSAT23Y4` |
+| Display title | Covenant / Covenant 契约 | Covenant demo / Covenant 契约演示 |
+| Factory pair | `launcherFactory`, `vaultFactory` | `demoLauncherFactory`, `demoVaultFactory` |
+
+Built on template `main` 963c83c (runtime 0.1.51). Both zips passed `app:check`, `app:e2e` (PC, iPad and phone,
+guest and connected: six of six), `app:package` and `app:verify-package`. Checksums:
+`flap/packages/covenant-mini-app.sha256`. Both zips come from the same source (`flap/mini-app`). They differ
+only in the manifest and in the factory pair in `Component.tsx`'s deployment block. Testnet now; mainnet is
+`node flap/scripts/sync-mini-app.mjs --deployment contracts/deployments/56.json` and `package-mini-app.sh` with
+`COVENANT_DEPLOYMENT` set, no source edit.
+
+**For the Workbench submission.**
+
+- Endpoints: none. No `fetch`, no external links or redirects, no explorer links (addresses have a copy button).
+- Wallet policy (`walletChains: [97]`), every address from `contracts/deployments/97.json`:
+
+| id | Contract | Reads | Writes |
+|---|---|---|---|
+| `flap-portal` | Flap's Portal | `SALT_LOCK_FEE` | `newLauncher(launcherFactory, data)`, payable, at most 0.01 BNB (the salt lock fee, 0.005 tBNB today) |
+| `covenant-lens` | CovenantLens | `list`, `statuses`, `downside`, `issuer` | none |
+| `launcher-factory` | CovenantLauncherFactory | `profile`, `profileName`, `commissionReceiver`, `checkTerms`, `minRaiseFor` | none |
+| ↳ `launcher` | resolver `launcherAt(i)` | `terms`, `contributions`, `refundOf`, `allocationOf`, `previewCommit`, `launchRetryUntil`, `expectedToken`, `saleAmount`, `poolAmount`, `refunded` | `contribute` (payable, at most 100 BNB per call), `finalize`, `claimRefund` |
+| `vault-factory` | CovenantVaultFactory | `launcherFactory` (the pairing check) | none |
+| ↳ `vault` | resolver `predictVault(token)` | `launcher`, `claimableTokens`, `description` | `claimTokens`, `declareAbandoned` |
+| `flap-tax-token` | Flap's tax token implementation | `totalSupply` (checks it is live before mining) | none |
+| `erc8004-identity` | ERC-8004 IdentityRegistry | `ownerOf` | none |
+
+- `finalize` is sent with `gas: 15000000`, the SDK's BNB Chain ceiling. That closes Launcher UI finding U-01 for the Mini App.
+- The app checks every resolved handle against the lens: the launcher at index `i` must be the one listed, and the
+  vault for a token must name that launcher. A mismatch blocks the write.
+- Upgrade authority: the launcher and vault are beacon proxies; Flap's Guardian is the only upgrader. The Portal,
+  lens, identity registry and token implementation are fixed.
+
+**Test steps (demo package, BSC testnet).**
+
+1. **Explore.** Five covenants from the demo factory, newest first, with the header strip "6% commission". The counts
+   read 5 covenants, 0 raising, 1 launched, about 0.396 tBNB in treasuries. Filters: All, Raising, Launched, Ended.
+   - CVD reads Active, with treasury 0.3968 tBNB, book value, price vs book and exit streak.
+   - Three raises past their deadline below the minimum read "Below minimum, awaiting finalize"; GPUA reads
+     "Failed, refunds open".
+2. **A raise.** Open any of them: progress against the minimum (marker) and the cap, contributors, sale end.
+   - After the deadline, Finalize explains whether it fails the raise or launches. It shows the 15M gas limit and the
+     retry window.
+   - With a wallet: a commitment field (balance, a preview of what you would keep and get back, the 100 BNB per-call
+     cap), Commit, Claim refund.
+3. **CVD (launched).** Vault metrics, exit streak against its 3 min, tap, revenue, heartbeat deadline, the tax
+   "Buy 1%, sell 1% until 2126-11-02" (from the vault's `description()`), the tranche, the terms and every
+   contract address. Claim tokens shows when the wallet has an allocation. Redeem and the team actions point to the
+   token's Vault page on Flap (see Limits).
+4. **Launch.** Four steps: token and split; raise and tax (Flap's live floor from `minRaiseFor`, "Use the minimum");
+   the five rules (team wallet, tap, unlocks, exit, heartbeat, ERC-8004 agent id with its owner, relayer); review.
+   - The review runs the factory's `checkTerms`: with a valid draft on the demo factory it reads "The factory
+     accepts these terms" (tested on 1 Dec 2026). A blocked name or a low minimum shows the factory's own reason.
+   - Mine a 7777 address: found in the page in a few seconds, about 65,536 tries on average.
+   - Create covenant sends `Portal.newLauncher` with the salt lock fee and opens the new raise.
+5. **My positions.** With a wallet: count, committed, value at book and to claim, then one card per covenant
+   with commitment, sale tokens, tokens held, value at book, redeemable now and what is waiting (refund, tokens,
+   finalize). The deployer of CVD sees 3.968 tBNB committed, 500,000,000 tokens and about 0.2068 tBNB at book.
+6. **How it works.** The raise, the five rules, the commission panel, agents (ERC-8004, MCP), this factory's bounds
+   (read from `profile()`), and who can change what.
+7. **Commission.** The header strip, launch step 1, the review and How it works all say "about 6% of the trading tax".
+   The receiver is read from the factory. Both testnet factories predate the commission (b90c1b1), so they have no
+   `commissionReceiver()` and the app says "not set on this factory (read from chain)". The audited factory names it.
+8. Switch the language to zh and ko. Connect a wallet on another chain: a banner asks to switch, and every write is
+   blocked.
+
+**Limits.**
+
+- Redeem stays on the Vault UI. `redeem` pulls tokens with `transferFrom`, so the holder approves the token's own
+  vault. The Mini App policy approves only fixed spenders, and each covenant has its own vault. The Mini App shows the
+  redeemable value and the exit round, and points to the token's Vault page. Team actions (claim tap, heartbeat,
+  reports, wind down, lower tap) are there too.
+- My positions scans the covenants loaded in Explore (the newest 24, more with "Show more").
 
 ## Workbench findings resolved
 

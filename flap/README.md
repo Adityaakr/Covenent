@@ -8,8 +8,9 @@ builds and hosts them inside flap.sh; nothing here links out to the Covenant app
 |---|---|---|
 | `launcher-ui/` | Launcher page, `/launcher/<launcher>` (`launcher-detail/v1`) | Raise progress against the minimum and the cap, the platform commission disclosure (6% of the trading tax to the factory's commission wallet), sale end, price range, contributors, reserved or issued token. With Flap's wallet bridge: commit (`contribute`, payable), `finalize` and `claimRefund`, plus the wallet's commitment, refund and allocation. After launch it sends the visitor to the token's vault page. |
 | `vault-ui/` | Token vault page, `/<chain>/<token>/taxinfo` (factory-scoped Vault UI) | Book value, treasury, exit streak, host risk status, and Flap's platform commission (6% of the trading tax; the receiver from the vault's `description()`, or none). Holders: claim sale tokens, redeem in an exit round or after wind-down (exact-amount approval, 1% slippage floor), declare abandonment, release unlocked team tokens. Team wallet only: claim and lower the tap, heartbeat, post a report, wind down. Rules and treasury details: tap, tranches, heartbeat deadline, revenue, redemptions. |
-| `demo/` | | The demo set's two manifests. They use the same component files, bound to the demo factory pair (`demoLauncherFactory`, `demoVaultFactory`: timers in minutes and no graduation requirement), which is where Flap's test launch is. |
-| `packages/` | | The zips Flap receives, and `SHA256SUMS`. There are two sets: production (`covenant-launcher-ui.zip`, `covenant-vault-ui.zip`) and demo (`*-demo.zip`). Also the contracts pre-audit bundle, `covenant-pre-audit-<commit>.zip` with its `.sha256` (see below). |
+| `mini-app/` | Covenant Flap App, `/apps/covenant` (Mini App v2, standalone) | The whole product inside Flap. Explore every covenant of the factory (raise progress, treasury, book value, state, agent identity). Launch a covenant: a guided Terms form with the factory's `minRaiseFor` floor and `checkTerms` verdict, a 7777 salt mined in the page, then `Portal.newLauncher`. My positions: commitments, refunds, claimable tokens, value at book, redeemable now, exit rounds. How it works: the five rules, the factory's bounds and the Guardian. The 6% platform commission and its receiver (read from the factory) are on every screen. Writes: `contribute`, `finalize` (sent with a 15M gas limit), `claimRefund`, `claimTokens`, `declareAbandoned`. No links out of Flap. |
+| `demo/` | | The demo set's manifests (Launcher UI, Vault UI, Mini App `covenant-demo`). They use the same component files, bound to the demo factory pair (`demoLauncherFactory`, `demoVaultFactory`: timers in minutes and no graduation requirement), which is where Flap's test launch is. |
+| `packages/` | | The zips Flap receives, and `SHA256SUMS`. There are two sets: production (`covenant-launcher-ui.zip`, `covenant-vault-ui.zip`) and demo (`*-demo.zip`). The Mini App zips (`covenant-mini-app.zip`, `covenant-mini-app-demo.zip`) have their own `covenant-mini-app.sha256`. Also the contracts pre-audit bundle, `covenant-pre-audit-<commit>.zip` with its `.sha256` (see below). |
 
 `WHAT-TO-TEST.md` is the handoff to Flap: which zip goes with which factory, the test launch, and the test steps.
 
@@ -31,6 +32,21 @@ redeploy, run `sync-manifests.mjs`, then `package.sh`. Pass `--test-token` or `-
 with a real token ending in 7777 if a vault factory changes. The Vault UI manifest needs one real token for Flap's E2E run, and it
 does not restrict which tokens the UI serves.
 
+The Mini App builds from the template's `main` (Mini App v2 moved there from `feat/mini-app-v2`), with Node 24:
+
+```bash
+node flap/scripts/sync-mini-app.mjs             # manifests + Component.tsx deployment block from contracts/deployments/97.json
+node flap/scripts/sync-mini-app.mjs --deployment contracts/deployments/56.json   # repackage for another chain
+FLAP_TEMPLATE_DIR=<template checkout on main> flap/scripts/package-mini-app.sh
+```
+
+The deployment record is the Mini App's one configuration. `sync-mini-app.mjs` writes it into the manifest's
+`walletContracts` (the wallet policy Flap reviews, with the signatures in `mini-app/VaultABI.ts`) and into the
+`// <deployment>` block of `mini-app/Component.tsx`. Flap's checker accepts a contract address only as a literal
+declared in the manifest, so the component cannot read its addresses from the manifest at run time.
+`package-mini-app.sh` renders each package (production pair, demo pair), runs Flap's `app:check`, `app:e2e`,
+`app:package` and `app:verify-package`, and copies the zips here with `covenant-mini-app.sha256`.
+
 Other tools:
 
 ```bash
@@ -50,6 +66,13 @@ Flap's template has no local preview for `launcher-detail/v1`.
   actions.
 - Vault source: exactly the four files. Only `@/src/sdk`, `@/src/ui`, `viem` and `lucide-react`. No URLs in messages.
   The host's risk status within the first three blocks. Calls only to the vault and the token.
+- Mini App source: the same four files and imports, `schemaVersion: 2`, `appModel: "standalone"`, empty bindings and
+  `useFlapSdk({ chainId })`. Every contract call goes to a `walletContracts` entry: a fixed address with exact
+  signatures (at most 16, each with at most 32 reads and 32 writes) or a handle from a declared on-chain resolver
+  (`launcherAt(i)` on the launcher factory, `predictVault(token)` on the vault factory). Payable writes carry a value
+  cap (`newLauncher` 0.01 BNB, `contribute` 100 BNB per call). Approvals only to fixed spenders, so redeeming (which
+  approves the vault of each token) stays on the Vault UI. A `gas` override of up to 15,000,000 is allowed on BNB Chain.
+  All copy in `i18n.json`; no template-literal message keys, URLs, workers or browser storage.
 
 ## Pre-audit bundle
 

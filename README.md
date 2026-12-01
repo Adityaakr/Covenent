@@ -114,7 +114,7 @@ The docs pages live in [`web/src/docs/content`](web/src/docs/content); the site,
 contracts/   Foundry, Solidity 0.8.26: launcher, vault, oracle, lens, Four.meme Lite vault; tests; deployments/
 server/      TypeScript, Node 22: keeper, API, MCP server, issuer and investor agents, launch simulator
 web/         Next.js 16: landing pages, docs (src/docs) and the app (/app)
-flap/        Covenant's Launcher UI and Vault UI packages for flap.sh
+flap/        Covenant's Launcher UI, Vault UI and Mini App packages for flap.sh
 scripts/     dev-all.sh (the whole local stack) and testnet helpers
 docs/        design document, deploy runbook, known issues
 ```
