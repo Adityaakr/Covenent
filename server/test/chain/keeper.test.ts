@@ -135,6 +135,7 @@ describe('keeper', () => {
     await keeper.tick();
     const s = await keeper.svc.sheet(fx.vault);
     expect(s.state).toBe('WIND_DOWN');
+    // Flap DoS D-2: the wind-down only forfeits the tranches; the keeper burns them from the dock right after.
     expect(s.lockedTeamWei).toBe('0');
     const dead = await fx.client.readContract({ address: fx.token, abi: fx.abis.token, functionName: 'balanceOf', args: ['0x000000000000000000000000000000000000dEaD'] });
     expect(dead as bigint).toBeGreaterThanOrEqual(TEAM);

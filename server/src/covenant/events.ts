@@ -164,3 +164,19 @@ export function lastBnbUsd(events: LedgerEvent[]): number | null {
   }
   return null;
 }
+
+/**
+ * Flap DoS check D-3: the outcomes a vault tried to write to its agent's ERC-8004 record (one OutcomeRecorded event
+ * per unlock and per wind-down), how many the registry took (`ok`) and how many it refused. A vault the team made an
+ * operator of its own agent has every record refused; `vaultIsOperator` says so before any outcome is due.
+ */
+export function agentRecordOf(events: LedgerEvent[], vaultIsOperator: boolean | null) {
+  let recorded = 0;
+  let refused = 0;
+  for (const e of events) {
+    if (e.contract !== 'vault' || e.event !== 'OutcomeRecorded') continue;
+    if (e.args.ok === true || e.args.ok === 'true') recorded++;
+    else refused++;
+  }
+  return { vaultIsOperator, attempted: recorded + refused, recorded, refused };
+}

@@ -134,8 +134,13 @@ export class TxBuilder {
       to: vault as Address,
       abi: this.svc.abis.vault,
       functionName: 'declareAbandoned',
-      description: 'The team or agent has been silent past its heartbeat window: end the tap, burn locked team tokens, open the treasury to holders with no fee.',
+      description: 'The team or agent has been silent past its heartbeat window: end the tap, forfeit locked team tokens, open the treasury to holders with no fee.',
     });
+  }
+
+  /** burnLockedTeam(): after wind-down, burn the forfeited team tranches from Flap's Token Dock. Anyone may send it. */
+  burnLockedTeam(vault: string): UnsignedTx {
+    return this.tx({ to: vault as Address, abi: this.svc.abis.vault, functionName: 'burnLockedTeam', description: 'Burn the team tranches a wind-down forfeited from the Token Dock. Book value is the same before and after.' });
   }
 
   /** releaseTeam(): move unlocked team tranches to the team wallet. Anyone may send it. */

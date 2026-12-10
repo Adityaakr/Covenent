@@ -12,7 +12,7 @@ import { acquireLock, JsonStore } from './store.js';
 interface VaultRecord {
   lastPokeAt?: number; // chain time of our last confirmed poke
   lastPokeTx?: Hex;
-  pending?: { hash: Hex; sentAt: number; kind: 'poke' | 'dispatch' | 'sync' | 'declareAbandoned' | 'finalize' };
+  pending?: { hash: Hex; sentAt: number; kind: 'poke' | 'dispatch' | 'sync' | 'declareAbandoned' | 'finalize' | 'burnLockedTeam' };
   lastDispatchAt?: number;
   lastSkip?: string;
   pokes?: number;
@@ -427,6 +427,7 @@ export class Keeper {
         .then((v) => Number(v))
         .catch(() => null);
       if (st === 5 || st === 1) {
+        if (st === 5 && this.declare) await this.burnForfeited(ref.vault, now).catch(() => undefined);
         results.push({ vault: ref.vault, action: 'skipped', reason: st === 5 ? 'wound down' : 'failed' });
         continue;
       }
@@ -445,6 +446,7 @@ export class Keeper {
           try {
             const tx = await this.send(ref.vault, 'declareAbandoned', ref.vault, data, now);
             this.log(`declared ${ref.vault} abandoned tx ${tx}`);
+            await this.burnForfeited(ref.vault, now).catch(() => undefined);
           } catch (e) {
             this.log(`declareAbandoned skipped: ${revertReason(e, this.errorsAbi)}`);
           }
@@ -454,6 +456,25 @@ export class Keeper {
       }
     }
     return results;
+  }
+
+  /**
+   * After a wind-down, burn the forfeited team tranches from Flap's Token Dock (Flap DoS check D-2: the wind-down no
+   * longer withdraws them, so a refusing dock cannot block the exit). Housekeeping only: until the burn they already
+   * count for nothing in book value. Skipped on vaults without `burnLockedTeam` and once nothing is left.
+   */
+  private async burnForfeited(vault: Address, now: number): Promise<void> {
+    const abi = this.svc.abis.vault;
+    if (!hasFunction(abi, 'burnLockedTeam') || (await this.resolvePending(vault, now))) return;
+    const locked = (await this.client.readContract({ address: vault, abi, functionName: 'lockedTeam' })) as bigint;
+    if (locked === 0n) return;
+    const data = encodeFunctionData({ abi, functionName: 'burnLockedTeam' });
+    try {
+      const tx = await this.send(vault, 'burnLockedTeam', vault, data, now);
+      this.log(`burned ${formatEther(locked)} forfeited team tokens of ${vault} tx ${tx}`);
+    } catch (e) {
+      this.log(`burnLockedTeam skipped: ${revertReason(e, this.errorsAbi)}`);
+    }
   }
 
   lockFile(): string {

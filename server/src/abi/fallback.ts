@@ -58,6 +58,7 @@ export const vaultAbi = parseAbi([
   'function redeem(uint256 amount, uint256 minOut)',
   'function declareAbandoned()',
   'function windDown()',
+  'function burnLockedTeam()',
   'function postReport(uint256 period, string uri, bytes32 hash)',
   'function sync()',
   // events (doc list)
@@ -148,6 +149,7 @@ export const identityRegistryAbi = parseAbi([
   'function ownerOf(uint256 agentId) view returns (address)',
   'function tokenURI(uint256 agentId) view returns (string)',
   'function register(string agentURI) returns (uint256 agentId)',
+  'function isAuthorizedOrOwner(address spender, uint256 agentId) view returns (bool)',
 ]);
 
 export const reputationRegistryAbi = parseAbi([

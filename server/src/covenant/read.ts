@@ -12,7 +12,7 @@ import {
   type LedgerEvent,
 } from '../schema.js';
 import { readPushBnbUsd } from '../atlas/report.js';
-import { EventIndex, lastBnbUsd, ledgerTotals } from './events.js';
+import { agentRecordOf, EventIndex, lastBnbUsd, ledgerTotals } from './events.js';
 import { exitEta, toNum, WAD } from './math.js';
 import { sanitizeText } from '../safety.js';
 
@@ -429,7 +429,7 @@ export class CovenantService {
     const terminal = state === 'WIND_DOWN' || state === 'FAILED';
 
     const launcherInfo = launcher && launcher !== zeroAddress ? await this.launcherInfo(launcher) : null;
-    const issuer = await this.issuer((r.teamWallet as Address | null) ?? null, big(r.agentId));
+    const issuer = await this.issuer((r.teamWallet as Address | null) ?? null, big(r.agentId), { vault: ref.vault, events });
 
     return {
       vault: ref.vault,
@@ -571,8 +571,16 @@ export class CovenantService {
     };
   }
 
-  /** ERC-8004 identity and reputation for the issuer, when an agent id is set and registries are configured. */
-  async issuer(teamWallet: Address | null, agentId: bigint | null): Promise<IssuerInfo> {
+  /**
+   * ERC-8004 identity and reputation for the issuer, when an agent id is set and registries are configured. With the
+   * vault and its events, also the record that vault writes (Flap DoS check D-3): whether the registry would refuse it
+   * because the team made the vault an operator of its agent, and how many outcomes it refused.
+   */
+  async issuer(
+    teamWallet: Address | null,
+    agentId: bigint | null,
+    of?: { vault: Address; events: LedgerEvent[] },
+  ): Promise<IssuerInfo> {
     const info: IssuerInfo = {
       teamWallet,
       agentId: agentId ? agentId.toString() : null,
@@ -580,7 +588,17 @@ export class CovenantService {
       registrationUri: null,
       ownerMatchesTeam: null,
       reputation: null,
+      agentRecord: null,
     };
+    if (agentId && of) {
+      let operator: boolean | null = null;
+      if (this.cfg.identityRegistry) {
+        operator = await this.client
+          .readContract({ address: this.cfg.identityRegistry, abi: identityRegistryAbi, functionName: 'isAuthorizedOrOwner', args: [of.vault, agentId] })
+          .catch(() => null);
+      }
+      info.agentRecord = agentRecordOf(of.events, operator);
+    }
     if (!agentId || !this.cfg.identityRegistry) return info;
     try {
       const [owner, uri] = await Promise.all([

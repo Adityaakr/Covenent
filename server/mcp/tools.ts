@@ -691,7 +691,7 @@ export function createMcpServer(deps: McpDeps): McpServer {
   writeTool(
     'declare_abandoned',
     'Declare abandoned',
-    'declareAbandoned() on the vault: valid once the team has been silent past its heartbeat window. Opens the treasury to holders for good, fee-free, and burns locked team tokens. Anyone may send it.',
+    'declareAbandoned() on the vault: valid once the team has been silent past its heartbeat window. Opens the treasury to holders for good, fee-free, and forfeits locked team tokens (the keeper then burns them with burnLockedTeam). Anyone may send it.',
     { ...covenantArg, ...fromArg },
     async ({ covenant, from }) => {
       const v = needVault(await resolve(covenant));

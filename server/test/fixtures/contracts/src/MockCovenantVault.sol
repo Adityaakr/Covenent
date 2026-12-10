@@ -279,13 +279,18 @@ contract MockCovenantVault {
         emit Heartbeat(block.timestamp);
     }
 
+    /// @dev As CovenantVault after Flap's DoS check D-2: the wind-down only forfeits the locked tranches (they stay
+    ///      out of R); `burnLockedTeam` sends them to the dead address in a separate call anyone can make.
     function _enterWindDown(uint8 reason) internal {
         state = State.WIND_DOWN;
-        if (lockedTeam > 0) {
-            IERC20Like(token).transfer(DEAD, lockedTeam);
-            lockedTeam = 0;
-        }
         emit WoundDown(reason);
+    }
+
+    function burnLockedTeam() external {
+        uint256 amt = lockedTeam;
+        if (state != State.WIND_DOWN || amt == 0) revert BadState();
+        lockedTeam = 0;
+        IERC20Like(token).transfer(DEAD, amt);
     }
 
     function _tick() internal {

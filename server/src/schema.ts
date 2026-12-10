@@ -108,6 +108,14 @@ export const IssuerInfo = z.object({
   reputation: z
     .object({ count: z.string(), summaryValue: z.string(), decimals: z.number(), clientFilter: z.array(Address) })
     .nullable(),
+  /**
+   * The outcomes this vault writes to the agent's ERC-8004 record (Flap DoS check D-3). `vaultIsOperator`: the team
+   * made the vault an owner or operator of its own agent, so the registry refuses every record ("Self-feedback not
+   * allowed"); null when the registry cannot say. Counts come from the vault's OutcomeRecorded events.
+   */
+  agentRecord: z
+    .object({ vaultIsOperator: z.boolean().nullable(), attempted: z.number(), recorded: z.number(), refused: z.number() })
+    .nullable(),
 });
 export type IssuerInfo = z.infer<typeof IssuerInfo>;
 

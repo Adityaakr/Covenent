@@ -124,7 +124,14 @@ describe('issuer agent', () => {
     await fx.client.waitForTransactionReceipt({ hash: await anyone.sendTransaction({ to: tx.to, data: tx.data }) });
     const after = await svc.sheet(fx.vault);
     expect(after.state).toBe('WIND_DOWN');
-    expect(after.lockedTeamWei).toBe('0');
     expect(after.tap.paused).toBe(true);
+    // Flap DoS D-2: the wind-down forfeits the locked tranches (still out of the redeemable supply); a separate
+    // call anyone can send burns them from the Token Dock, and book value is the same before and after.
+    expect(BigInt(after.lockedTeamWei!)).toBeGreaterThan(0n);
+    const burn = new TxBuilder(svc).burnLockedTeam(fx.vault);
+    await fx.client.waitForTransactionReceipt({ hash: await anyone.sendTransaction({ to: burn.to, data: burn.data }) });
+    const burned = await svc.sheet(fx.vault);
+    expect(burned.lockedTeamWei).toBe('0');
+    expect(burned.bookValueWei).toBe(after.bookValueWei);
   });
 });
