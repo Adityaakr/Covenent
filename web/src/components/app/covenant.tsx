@@ -171,8 +171,8 @@ export function StatusStrip({ v, d }: { v: CovenantView; d: Derived }) {
       : cause === "guardian" ? "Wound down by Flap's Guardian: treasury open to holders, no fee"
       : cause === "team" ? `Wound down by the ${who(v)}: treasury open to holders, no fee`
       : "Wound down: treasury open to holders, no fee";
-    sub = <>{cause === "guardian" ? <>Flap&apos;s Guardian ended this covenant (Flap&apos;s spec lets it call every team function). It moved no funds: the tap stopped and redemption opened. </> : null}Redeem at <span className="mono">{price(d.book)}</span> BNB per token, no deadline. {v.deadTokens > 0 ? <><span className="num">{tokens(v.deadTokens)}</span> {t.symbol} burned{v.lockedTeam === 0 ? ", locked team tokens included" : ""}. </> : null}{ev ? <>{relative(ev.at, v.now)[0]!.toUpperCase() + relative(ev.at, v.now).slice(1)}{ev.tx ? <> · <Addr a={ev.tx} chainId={liveChain(v)} kind="tx" copy={false} /></> : null}</> : null}</>;
-    action = <Link className="btn btn-accent btn-sm" href={`${base}/redeem`}><Icon name="redeem" size={14} />Redeem at book</Link>;
+    sub = <>{cause === "guardian" ? <>Flap&apos;s Guardian ended this covenant (Flap&apos;s spec lets it call every team function). It moved no funds: the tap stopped and redemption opened. </> : null}Redeem at <span className="mono">{price(d.book)}</span> BNB per token, no deadline. {v.deadTokens > 0 ? <><span className="num">{tokens(v.deadTokens)}</span> {t.symbol} burned{v.lockedTeam === 0 ? ", locked team tokens included" : ""}. </> : null}{v.lockedTeam > 0 ? <><span className="num">{tokens(v.lockedTeam)}</span> forfeited team tokens wait to be burned from the Token Dock (anyone can call burnLockedTeam); they already count for nothing in book value. </> : null}{ev ? <>{relative(ev.at, v.now)[0]!.toUpperCase() + relative(ev.at, v.now).slice(1)}{ev.tx ? <> · <Addr a={ev.tx} chainId={liveChain(v)} kind="tx" copy={false} /></> : null}</> : null}</>;
+    action = <>{v.lockedTeam > 0 ? <button className="btn btn-secondary btn-sm" onClick={() => void run("burnLockedTeam")} title="Burn the forfeited team tranches from Flap's Token Dock. Book value is the same before and after."><Icon name="burn" size={14} />Burn team tokens</button> : null}<Link className="btn btn-accent btn-sm" href={`${base}/redeem`}><Icon name="redeem" size={14} />Redeem at book</Link></>;
   } else if (v.state === "EXIT_ROUND") {
     tone = "warn"; icon = "exit";
     title = <>Exit round open · ends in <span className="num">{duration(roundLeft, 3)}</span></>;
@@ -213,7 +213,7 @@ export function StatusStrip({ v, d }: { v: CovenantView; d: Derived }) {
         lead={<>The {who(v)} has sent no heartbeat for <span className="num">{duration(v.now - v.lastHeartbeat)}</span>, past its {span(t.heartbeat)} window. This switches the vault to wind-down for good.</>}
         points={[
           { icon: "coins", text: <>The tap stops. The {who(v)} draws nothing more.</> },
-          { icon: "burn", text: <>Locked team tokens burn (<span className="num">{tokens(v.lockedTeam)}</span> {t.symbol}).</> },
+          { icon: "burn", text: <>Locked team tokens are forfeited (<span className="num">{tokens(v.lockedTeam)}</span> {t.symbol}): they leave the redeemable supply now and are burned from Flap&apos;s Token Dock in a separate call (the keeper sends it right after).</> },
           { icon: "vault", text: <>The treasury opens to holders: redeem at book (<span className="mono">{price(d.book)}</span> BNB per token) with no fee and no deadline.</> },
           ...(v.issuer.kind === "agent" ? [{ icon: "agent" as const, text: <>The outcome is written to agent #{v.issuer.agentId}&apos;s ERC-8004 record, where its next raise will show it.</> }] : []),
           { icon: "lock", text: <>It cannot be undone, by anyone.</> },
@@ -469,7 +469,7 @@ function useRuleRows(v: CovenantView, d: Derived): RuleRow[] {
       state: unlockState[0]!, tone: unlockState[1] as RuleTone,
       figure: <><span className="num">{unlocked}</span><span className="u">of {v.tranches.length}</span></>, figSub: "tranches",
       meter: { value: unlocked === v.tranches.length ? 1 : bestTr, max: 1, tone: unlocked === v.tranches.length ? "good" : "agent" },
-      next: ended ? "Locked tranches were burned" : v.now < cliffEnd ? <>Cliff ends {date(cliffEnd)}</> : bestRunLine(v) || "Counting on the strict gate",
+      next: ended ? (v.lockedTeam > 0 ? "Locked tranches forfeited, burn pending" : "Locked tranches were burned") : v.now < cliffEnd ? <>Cliff ends {date(cliffEnd)}</> : bestRunLine(v) || "Counting on the strict gate",
       detail: (
         <div className="stack-sm" style={{ display: "grid" }}>
           <span>Team tokens unlock only after the price holds each multiple, in dollars and in BNB, for {span(t.unlockWindow)} of trusted observations{t.cliff > 0 ? `, after a ${span(t.cliff)} cliff` : ""}. The strict gate counts: fresh Atlas report, pool at least half its seed. The BNB leg reads only the pool, so a wrong Atlas rate alone never moves a counter.</span>
@@ -907,6 +907,14 @@ export function IssuerBadge({ v }: { v: CovenantView }) {
             </div>
           ))}
         </div>
+        {agent && (i.agentRecord?.vaultIsOperator || (i.agentRecord?.refused ?? 0) > 0) ? (
+          <p className="t-xs w5" role="alert">
+            <span className="tag bad">Record refused</span>{" "}
+            {i.agentRecord?.vaultIsOperator ? <>The team has made this vault an operator of agent #{i.agentId} on the ERC-8004 registry, so the registry refuses every outcome the vault records. </> : null}
+            {(i.agentRecord?.refused ?? 0) > 0 ? <><span className="num">{i.agentRecord!.refused}</span> of <span className="num">{i.agentRecord!.attempted}</span> outcomes were refused and are kept on the vault only (OutcomeRecorded, ok = false). </> : null}
+            The rules still bind; only the agent&apos;s public record misses them.
+          </p>
+        ) : null}
         {agent ? <p className="t-xs muted w5">The vault writes abandonment, wind-down and unlocks to the agent&apos;s ERC-8004 reputation record. Only feedback from vaults this factory created counts here.</p> : null}
       </div>
     </div>

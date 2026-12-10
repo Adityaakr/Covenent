@@ -23,12 +23,13 @@ import { planRedeem } from "./redeem-plan";
 
 export type ActionName =
   | "commit" | "finalize" | "claimTokens" | "claimRefund" | "poke" | "redeem"
-  | "claimTap" | "heartbeat" | "lowerTap" | "postReport" | "revenue" | "windDown" | "declareAbandoned" | "releaseTeam";
+  | "claimTap" | "heartbeat" | "lowerTap" | "postReport" | "revenue" | "windDown" | "declareAbandoned" | "releaseTeam" | "burnLockedTeam";
 
 export const ACTION_LABEL: Record<ActionName, string> = {
   commit: "Commit BNB", finalize: "Finalize the raise", claimTokens: "Claim tokens", claimRefund: "Claim refund", poke: "Poke",
   redeem: "Redeem at book", claimTap: "Claim tap", heartbeat: "Send heartbeat", lowerTap: "Lower the tap", postReport: "Post report",
   revenue: "Send revenue to the vault", windDown: "Wind down", declareAbandoned: "Declare abandoned", releaseTeam: "Release unlocked tranches",
+  burnLockedTeam: "Burn forfeited team tokens",
 };
 
 /* ---------- Toast store ---------- */
@@ -102,6 +103,8 @@ export function useActions(view?: CovenantView) {
         case "windDown": hash = await write(view.vault, V, ["windDown"]); break;
         case "declareAbandoned": hash = await write(view.vault, V, ["declareAbandoned"]); break;
         case "releaseTeam": hash = await write(view.vault, V, ["releaseTeam"]); break;
+        // Flap DoS D-2: after wind-down, burn the forfeited tranches from the Token Dock (anyone; book value unchanged)
+        case "burnLockedTeam": hash = await write(view.vault, V, ["burnLockedTeam"]); break;
         case "postReport": {
           const period = BigInt(view.disclosure.passed + 1);
           const uri = `ipfs://covenant-report-${view.terms.symbol.toLowerCase()}-${period}`;

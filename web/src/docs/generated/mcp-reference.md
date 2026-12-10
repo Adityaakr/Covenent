@@ -181,7 +181,7 @@ Arguments:
 
 ### declare_abandoned
 
-Declare abandoned (write: returns an unsigned transaction and its simulation). declareAbandoned() on the vault: valid once the team has been silent past its heartbeat window. Opens the treasury to holders for good, fee-free, and burns locked team tokens. Anyone may send it. Returns an unsigned transaction and its simulation; nothing is signed or sent. Show it to the user and get their confirmation before anyone signs.
+Declare abandoned (write: returns an unsigned transaction and its simulation). declareAbandoned() on the vault: valid once the team has been silent past its heartbeat window. Opens the treasury to holders for good, fee-free, and forfeits locked team tokens (the keeper then burns them with burnLockedTeam). Anyone may send it. Returns an unsigned transaction and its simulation; nothing is signed or sent. Show it to the user and get their confirmation before anyone signs.
 
 Arguments:
 

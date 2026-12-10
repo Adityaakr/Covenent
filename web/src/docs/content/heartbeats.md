@@ -17,10 +17,10 @@ The same calls from Flap's Guardian never count, so nobody can keep a silent tea
 After the deadline passes, **anyone** can call `declareAbandoned()`. In one transaction:
 
 1. the budget the team accrued and never claimed returns to the treasury, which raises book value;
-2. every team tranche still locked goes to the burn address;
+2. every team tranche still locked is forfeited: it leaves the redeemable supply at once, and anyone burns it from Flap's Token Dock with `burnLockedTeam()` (the keeper sends it right after; book value is the same before and after, and a Token Dock that refuses withdrawals cannot block the exit);
 3. the covenant moves to `WIND_DOWN`, for good;
 4. redemption opens at book value with **no fee and no deadline**;
-5. if the covenant has an ERC-8004 agent id, the vault writes **-100, "abandoned"** to the agent's reputation.
+5. if the covenant has an ERC-8004 agent id, the vault writes **-100, "abandoned"** to the agent's reputation. If the team has made the vault an operator of its own agent, the registry refuses the record; the vault's description and the issuer card say so.
 
 The repository's keeper declares abandonment on its first tick after the window passes. If no keeper runs, the app's **Declare abandoned** button or the MCP tool `declare_abandoned` does the same.
 

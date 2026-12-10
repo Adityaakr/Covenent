@@ -110,6 +110,12 @@ export interface Issuer {
   outcomes: IssuerOutcome[];
   /** The issuer agent loop's last action, when the agent reports one. */
   lastAction?: { at: number; what: string };
+  /**
+   * The record this vault writes to the agent's ERC-8004 reputation (Flap DoS check D-3, from `CovenantLens.agentRecord`).
+   * `vaultIsOperator`: the team made the vault an operator of its own agent, so the registry refuses every record.
+   * Absent when the deployment's Lens predates the view.
+   */
+  agentRecord?: { vaultIsOperator: boolean; attempted: number; recorded: number; refused: number };
 }
 
 export interface FeedEvent {

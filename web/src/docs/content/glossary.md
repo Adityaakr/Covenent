@@ -4,7 +4,7 @@ One raise and everything that follows it: a launcher (the raise), a token and it
 
 ## Abandonment
 
-The end of a covenant whose team sent no heartbeat for the heartbeat window. Anyone calls `declareAbandoned()`: unclaimed budget returns to the treasury, locked team tokens burn, and redemption opens at book value with no fee, forever. [Heartbeats and the end](/docs/heartbeats).
+The end of a covenant whose team sent no heartbeat for the heartbeat window. Anyone calls `declareAbandoned()`: unclaimed budget returns to the treasury, locked team tokens are forfeited (and burned by `burnLockedTeam()`), and redemption opens at book value with no fee, forever. [Heartbeats and the end](/docs/heartbeats).
 
 ## Book value
 

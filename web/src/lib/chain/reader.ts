@@ -370,6 +370,9 @@ async function applyLens(ctx: ReadContext, v: CovenantView): Promise<CovenantVie
       lastAction: { at: num(iss.lastHeartbeat), what: Boolean(iss.agentBound) ? "Heartbeat (identity bound to the team wallet)" : "Heartbeat" },
     };
     out.disclosure = { ...out.disclosure, passed: num(iss.reportsPosted) || out.disclosure.passed };
+    // Flap DoS D-3: is the registry refusing this vault's records (the team made the vault its agent's operator)?
+    const rec = await call<Record<string, unknown>>(ctx, at, LENS, "agentRecord", [out.vault]);
+    if (rec) out.issuer.agentRecord = { vaultIsOperator: Boolean(rec.vaultIsOperator), attempted: num(rec.attempted), recorded: num(rec.recorded), refused: num(rec.refused) };
   }
   // Exit-round bands from the event feed
   const opened = out.events.filter((e) => e.name === "ExitRoundOpened").map((e) => e.at).sort((a, b) => a - b);
