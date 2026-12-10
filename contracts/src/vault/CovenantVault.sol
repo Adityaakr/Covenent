@@ -43,7 +43,9 @@ import {CovenantVaultDisplay} from "src/vault/CovenantVaultDisplay.sol";
 ///                   or above book (it decays, it does not reset). It runs on on-chain numbers only: no Atlas, no
 ///                   depth gate. At `exitStreak` a round opens; holders burn tokens for b * (1 - fee).
 ///   Rule 4 switch   after `heartbeat` of team silence anyone ends the covenant: unclaimed tap is forfeited, locked
-///                   tranches burn, redemption opens with no fee and no deadline.
+///                   tranches are forfeited, redemption opens with no fee and no deadline. The forfeited tranches stay
+///                   out of R and anyone burns them from the Token Dock in a separate call (`burnLockedTeam`), so no
+///                   Token Dock call stands between holders and the exit (Flap DoS check D-2).
 ///   Rule 5 report   the team posts reports; a relayer's failed verdict pauses tap accrual until a passing one.
 ///   Agent layer     on abandonment, wind-down and every unlock the vault writes the outcome to the issuer's ERC-8004
 ///                   reputation record (when `agentId != 0`), inside try/catch so it can never block a rule.
@@ -192,7 +194,9 @@ contract CovenantVault is DirectLaunchVaultBase, IStrategy, Initializable, Reent
     event TrancheUnlocked(uint256 indexed index, uint256 amount, uint256 multiple);
     event TeamReleased(address indexed to, uint256 amount);
     event Heartbeat(address indexed by, uint256 at);
+    /// @param burnedTeamTokens the locked team tokens forfeited; `burnLockedTeam` sends them to the dead address
     event WoundDown(bool abandoned, uint256 forfeitedTap, uint256 burnedTeamTokens);
+    event LockedTeamBurned(uint256 amount);
     /// @notice Emitted with `WoundDown`: who ended the covenant and how (see `windDownCause`).
     event WindDownCaused(address indexed by, uint8 cause);
     event SaleDustBurned(uint256 amount, uint256 total);
@@ -496,6 +500,11 @@ contract CovenantVault is DirectLaunchVaultBase, IStrategy, Initializable, Reent
         return _env.guardian;
     }
 
+    /// @dev Every Token Dock withdrawal (sale claims, team releases, burns), one copy for size.
+    function _dockOut(uint256 amount, address to) internal {
+        ITokenDock(_getTokenDockRouter()).withdraw(taxToken, amount, to);
+    }
+
     function _getTokenDockRouter() internal view override returns (address dock) {
         dock = _env.dockRouter;
         if (dock == address(0)) revert TokenDockNotConfigured();
@@ -695,7 +704,7 @@ contract CovenantVault is DirectLaunchVaultBase, IStrategy, Initializable, Reent
         tokensClaimed[msg.sender] = true;
         saleClaimed += amount;
         claimedCommitments += ICovenantLauncher(launcher).contributions(msg.sender);
-        ITokenDock(_getTokenDockRouter()).withdraw(taxToken, amount, msg.sender);
+        _dockOut(amount, msg.sender);
         emit TokensClaimed(msg.sender, amount);
     }
 
@@ -736,7 +745,7 @@ contract CovenantVault is DirectLaunchVaultBase, IStrategy, Initializable, Reent
         unlockedUnreleased = 0;
         teamReleased += amt;
         address to = teamWallet;
-        ITokenDock(_getTokenDockRouter()).withdraw(taxToken, amt, to);
+        _dockOut(amt, to);
         emit TeamReleased(to, amt);
     }
 
@@ -755,13 +764,25 @@ contract CovenantVault is DirectLaunchVaultBase, IStrategy, Initializable, Reent
         if (amount == 0) revert NothingToClaim();
         uint256 total = saleDustBurned + dust; // R-3: strays are not sale tokens, so they never count against A
         saleDustBurned = total;
-        if (dust > 0) ITokenDock(_getTokenDockRouter()).withdraw(taxToken, dust, DEAD);
+        if (dust > 0) _dockOut(dust, DEAD);
         if (stray > 0) taxToken.safeTransfer(DEAD, stray);
         emit SaleDustBurned(amount, total);
     }
 
+    /// @notice Anyone, after wind-down: burn the forfeited team tranches from the Token Dock. Kept apart from the
+    ///         wind-down (Flap DoS check D-2): until it runs they stay in `lockedTeam`, out of R, so book value and
+    ///         redemption are the same before and after, and a Token Dock that refuses the withdrawal blocks nothing.
+    function burnLockedTeam() external nonReentrant {
+        uint256 amt = lockedTeam;
+        if (_state != State.WIND_DOWN || amt == 0) revert NothingToClaim();
+        lockedTeam = 0;
+        _dockOut(amt, DEAD);
+        emit LockedTeamBurned(amt);
+    }
+
     /// @notice Rule 4: after `heartbeat` of silence anyone ends the covenant. Unclaimed tap is forfeited to the
-    ///         treasury, locked tranches burn, redemption opens with no fee and no deadline.
+    ///         treasury, locked tranches are forfeited (burned by `burnLockedTeam`), redemption opens with no fee and
+    ///         no deadline.
     function declareAbandoned() external nonReentrant {
         _tick();
         if (!funded) revert NotLive();
@@ -909,14 +930,13 @@ contract CovenantVault is DirectLaunchVaultBase, IStrategy, Initializable, Reent
     function _windDown(bool abandoned, uint256 forfeited, uint8 cause) internal {
         windDownCause = cause;
         windDownBy = msg.sender;
+        // D-2: the forfeited tranches stay in lockedTeam (out of R) until `burnLockedTeam`; no Token Dock call here.
         uint256 locked = lockedTeam;
-        lockedTeam = 0;
         uint256 n = _tranches.length;
         for (uint256 k; k < n; ++k) {
             if (!_tranches[k].unlocked) _tranches[k].progress = 0;
         }
         _state = State.WIND_DOWN;
-        if (locked > 0) ITokenDock(_getTokenDockRouter()).withdraw(taxToken, locked, DEAD);
         emit WoundDown(abandoned, forfeited, locked);
         emit WindDownCaused(msg.sender, cause);
         _recordOutcome(abandoned ? int128(-100) : int128(0), abandoned ? "abandoned" : "wound-down");

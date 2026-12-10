@@ -295,7 +295,8 @@ contract VaultFactoryTest is CovenantTestBase {
         (, CovenantVault v,) = _launchDefault("schema");
         VaultUISchema memory s = v.vaultUISchema();
         assertEq(s.vaultType, "CovenantVault");
-        assertEq(s.methods.length, 10);
+        assertEq(s.methods.length, 11);
+        assertEq(s.methods[10].name, "burnLockedTeam");
         assertEq(s.methods[6].name, "redeem");
         assertEq(s.methods[6].approvals[0].tokenType, "taxToken");
         string memory d = v.description();

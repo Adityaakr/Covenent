@@ -22,6 +22,11 @@ import {Distribution} from "src/flap/Distribution.sol";
 import {IERC8004Identity, IERC8004Reputation} from "src/agent/IERC8004.sol";
 import {VaultEnv} from "src/vault/CovenantTypes.sol";
 import {CovenantVaultDisplay} from "src/vault/CovenantVaultDisplay.sol";
+import {GasBurnerPortal} from "test/regression/FlapDoS.t.sol";
+
+interface IERC721ApprovalLike {
+    function setApprovalForAll(address operator, bool approved) external;
+}
 
 interface IProxyAdminLike {
     function owner() external view returns (address);
@@ -409,7 +414,13 @@ abstract contract CovenantForkBase is Test, StackBuilder {
         vm.prank(keeper);
         j.v.declareAbandoned();
         assertEq(uint8(j.v.state()), uint8(State.WIND_DOWN));
-        assertGe(IERC20(j.token).balanceOf(DEAD), 250_000_000 ether, "locked team tokens burned");
+        // D-2: the wind-down makes no Token Dock call; anyone burns the forfeited tranches after it.
+        uint256 r = j.v.redeemableSupply();
+        uint256 dead = IERC20(j.token).balanceOf(DEAD);
+        vm.prank(keeper);
+        j.v.burnLockedTeam();
+        assertEq(IERC20(j.token).balanceOf(DEAD) - dead, 250_000_000 ether, "locked team tokens burned");
+        assertEq(j.v.redeemableSupply(), r, "R unchanged by the burn");
 
         // The outcome is in the agent's public record on the real ReputationRegistry.
         IERC8004Reputation rep = IERC8004Reputation(E.reputation);
@@ -1152,6 +1163,140 @@ abstract contract CovenantForkBase is Test, StackBuilder {
         assertFalse(v.lastAtlas(), "stale round refused by updatedAt");
         assertFalse(v.lastStrict());
         assertTrue(v.lastTrusted(), "the exit rule needs no Atlas");
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // Flap's OOG/DoS check (1 Dec 2026): D-1, D-2, D-3 on the live contracts
+    // ═════════════════════════════════════════════════════════════════════
+
+    /// @dev Flap's D-1 fork scenario, reversed: 300 BNB raised, then the Portal's code replaced by a contract that
+    ///      burns all gas. Inside the retry window a 15M finalize reverts `InsufficientGas` (retryable); 30 days past
+    ///      the window the same transaction, and Flap's 30M and 70M, end the raise FAILED, and the refund pays out.
+    function test_fork_D1_aPortalThatBurnsAllGas_failsAfterTheWindow_andRefundsOpen() public {
+        _open();
+        CovenantLauncher l = _create(_terms("fork-d1-burn", 0));
+        vm.prank(alice);
+        l.contribute{value: 300 ether}();
+        vm.warp(l.saleDeadline());
+        vm.etch(BSC_PORTAL, address(new GasBurnerPortal()).code);
+        uint256 full = l.FINALIZE_GAS_LIMIT() - 21_064;
+
+        vm.prank(keeper);
+        vm.expectRevert(CovenantLauncher.InsufficientGas.selector);
+        l.finalize{gas: full}();
+        assertEq(uint8(l.state()), uint8(State.RAISING), "inside the window: retryable");
+
+        vm.warp(l.launchRetryUntil() + 30 days);
+        vm.prank(keeper);
+        vm.expectRevert(CovenantLauncher.InsufficientGas.selector);
+        l.finalize{gas: 13_900_000}(); // under the fail floor: a starved call still cannot fail the raise
+        uint256[3] memory gas_ = [full, 30_000_000, 70_000_000];
+        for (uint256 i; i < gas_.length; ++i) {
+            uint256 snap = vm.snapshot();
+            vm.prank(keeper);
+            l.finalize{gas: gas_[i]}();
+            assertEq(uint8(l.state()), uint8(State.FAILED), "past the window: FAILED");
+            vm.revertTo(snap);
+        }
+        vm.prank(keeper);
+        l.finalize{gas: full}();
+        assertEq(uint8(l.state()), uint8(State.FAILED));
+        uint256 before = alice.balance;
+        vm.prank(alice);
+        l.claimRefund();
+        assertEq(alice.balance - before, 300 ether, "the full commitment refunded");
+        assertEq(address(l).balance, 0);
+    }
+
+    /// @dev The other side of D-1 on the live Portal: past the window a healthy launch at 15M still launches, and
+    ///      the fail floor gives the launch about twice what the whole finalize costs.
+    function test_fork_D1_afterTheWindow_aHealthyLaunchStillLaunches_withTwiceItsGas() public {
+        _open();
+        CovenantLauncher l = _create(_terms("fork-d1-healthy", 0));
+        vm.prank(alice);
+        l.contribute{value: 300 ether}();
+        vm.warp(l.launchRetryUntil() + 1);
+        uint256 g0 = gasleft();
+        vm.prank(keeper);
+        l.finalize{gas: l.FINALIZE_GAS_LIMIT() - 21_064}();
+        uint256 used = g0 - gasleft();
+        emit log_named_uint("finalize gas on the live Portal, past the window", used);
+        assertEq(uint8(l.state()), uint8(State.ACTIVE), "launched, not failed");
+        assertGt(l.FAIL_GAS_FLOOR() * 63 / 64, used * 3 / 2, "the fail floor leaves the launch 1.5x its cost or more");
+    }
+
+    /// @dev D-2 on the live Token Dock: with every dock withdrawal refused, abandonment still ends the covenant and
+    ///      a holder redeems at book; the forfeited tranches burn from the dock once it answers, R unchanged.
+    function test_fork_D2_aRefusingTokenDock_doesNotBlockTheExit() public {
+        (CovenantVault v, address token) = _liveCovenant("fork-d2");
+        vm.warp(v.heartbeatDeadline() + 1);
+        vm.mockCallRevert(BSC_DOCK_ROUTER, abi.encodeWithSelector(ITokenDock.withdraw.selector), bytes("dock paused"));
+        uint256 r = v.redeemableSupply();
+        vm.prank(keeper);
+        v.declareAbandoned();
+        assertEq(uint8(v.state()), uint8(State.WIND_DOWN), "the switch held");
+        assertEq(v.redeemableSupply(), r);
+
+        uint256 bal = IERC20(token).balanceOf(alice);
+        uint256 b = v.bookValue();
+        vm.startPrank(alice);
+        IERC20(token).approve(address(v), bal);
+        uint256 out = v.redeem(bal, 0);
+        vm.stopPrank();
+        assertEq(out, bal * b / 1e18, "the holder exits at book, no fee");
+
+        vm.expectRevert(bytes("dock paused"));
+        v.burnLockedTeam();
+        vm.clearMockedCalls();
+        uint256 r2 = v.redeemableSupply();
+        uint256 dead = IERC20(token).balanceOf(DEAD);
+        v.burnLockedTeam();
+        assertEq(IERC20(token).balanceOf(DEAD) - dead, 250_000_000 ether, "burned from Flap's dock");
+        assertEq(v.redeemableSupply(), r2, "R unchanged by the burn");
+        assertEq(ITokenDock(BSC_DOCK_ROUTER).balanceOf(token, address(v)), 0, "nothing left docked");
+    }
+
+    /// @dev D-3 on the live ERC-8004 registries: the team approves its vault as an operator of its agent; the live
+    ///      ReputationRegistry refuses the abandonment record, the switch still holds, and the Lens and the vault's
+    ///      description flag it.
+    function test_fork_D3_anOperatorApprovedVault_isRefusedByTheLiveRegistry_andFlagged() public {
+        _open();
+        vm.prank(team);
+        uint256 id = IERC8004Identity(E.identity).register("ipfs://covenant-issuer-agent.json");
+        CovenantLauncher l = _create(_terms("fork-d3", id));
+        vm.prank(alice);
+        l.contribute{value: 300 ether}();
+        vm.warp(l.saleDeadline());
+        l.finalize{gas: l.FINALIZE_GAS_LIMIT()}();
+        CovenantVault v = CovenantVault(payable(l.vault()));
+        _poke(v, BNB_USD);
+        assertFalse(lens.agentRecord(address(v)).vaultIsOperator);
+
+        vm.prank(team);
+        IERC721ApprovalLike(E.identity).setApprovalForAll(address(v), true);
+        assertTrue(IERC8004Identity(E.identity).isAuthorizedOrOwner(address(v), id), "the live registry's own test");
+        assertTrue(lens.agentRecord(address(v)).vaultIsOperator, "flagged by the Lens");
+        assertTrue(_has(v.description(), "WARNING: the team has made this vault an operator"), "disclosed");
+
+        vm.warp(v.heartbeatDeadline() + 1);
+        vm.recordLogs();
+        vm.prank(keeper);
+        v.declareAbandoned();
+        assertEq(uint8(v.state()), uint8(State.WIND_DOWN), "the rule held");
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        bool seen;
+        for (uint256 k; k < logs.length; ++k) {
+            if (logs[k].emitter == address(v) && logs[k].topics[0] == CovenantVault.OutcomeRecorded.selector) {
+                (,, bool ok) = abi.decode(logs[k].data, (int128, string, bool));
+                assertFalse(ok, "the live registry refused the record");
+                seen = true;
+            }
+        }
+        assertTrue(seen);
+        assertEq(IERC8004Reputation(E.reputation).getLastIndex(id, address(v)), 0, "nothing on the agent's record");
+        CovenantLens.AgentRecord memory rec = lens.agentRecord(address(v));
+        assertEq(rec.attempted, 1);
+        assertEq(rec.refused, 1, "the Lens counts the refused record");
     }
 
     function _assertDescriptionFolded(Vm.Log[] memory logs, address launcher) internal view {

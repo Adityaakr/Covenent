@@ -1,12 +1,29 @@
 # Known issues
 
 Every item raised so far by Flap's audit bot (review of `641afab`, 26 Nov 2026; its pre-audit verdict F1 to F8 on the
-same commit, re-reviewed below) and by the independent AI pre-audit (`de0cd0c`, 26 Nov 2026), with its status, so
-reviewers can check the fix or the reasoning instead of re-raising it.
+same commit, re-reviewed below), by Flap's out-of-gas and denial-of-service check (bundle `c1ce401`, 1 Dec 2026, D-1 to
+D-3) and by the independent AI pre-audit (`de0cd0c`, 26 Nov 2026), with its status, so reviewers can check the fix or
+the reasoning instead of re-raising it.
 
 Status: **Fixed** (code changed, regression test named), **Disclosed** (kept by design, documented on-chain and in the
 app), **Accepted** (a known limit with a stated reason), **Server** (fixed in the server by the agentic review, not in
 this list's contracts), **Open** (found, not fixed yet; the fix is planned before mainnet).
+
+## Flap OOG / DoS check (D-1 to D-3)
+
+Flap ran its own fork suite (`tests/DoS.fork.t.sol`) against bundle `c1ce401` on 1 Dec 2026. Each finding has unit tests
+in `contracts/test/regression/FlapDoS.t.sol` (Flap's scenario with the outcome Flap asked for, plus the boundaries that
+must not move) and fork tests against Flap's live Portal, Token Dock and ERC-8004 registries on BNB Chain and BNB
+testnet (`test_fork_D*` in `contracts/test/fork/Covenant.BSC.fork.t.sol`). The D-1 and D-2 scenarios fail on `c1ce401`
+as Flap reported.
+
+| ID | Item | Status | Where |
+|---|---|---|---|
+| D-1 | A launch that runs out of gas always reverted `InsufficientGas`, also after the 3-day retry window, and nothing else led to FAILED: a Portal that burns all gas kept the raise RAISING and its refunds closed forever (Flap: 300 BNB, finalize reverted at 15M, 30M and 70M, 30 days after the window) | Fixed as Flap suggested: past `launchRetryUntil()`, a finalize with `FAIL_GAS_FLOOR` (14M) at the check treats any launch failure, out of gas included, as FAILED; refunds open. 14M at the check gives the launch 13.78M, about twice what it costs (6.96M measured on a BNB Chain fork; Flap's worst case 7.57M), so no gas choice can fail a healthy raise; inside the window, and under the floor, a starved launch still reverts and changes nothing. A 15M transaction has about 14.65M at the check (the beacon proxy keeps 1/64). Same failure class, also fixed: the catch copied the whole revert reason, so a Portal answering a starved launch with a huge reason could still run the catch out of gas; it now keeps at most 256 bytes | `CovenantLauncher.finalize`, `FAIL_GAS_FLOOR`; `test_D1_*` (burn-all-gas at 15M / 30M / 70M, the fail-floor boundary, healthy raises at any gas inside and after the window, return bombs up to 256 KB); fork `test_fork_D1_aPortalThatBurnsAllGas_failsAfterTheWindow_andRefundsOpen`, `test_fork_D1_afterTheWindow_aHealthyLaunchStillLaunches_withTwiceItsGas` |
+| D-2 | `declareAbandoned` and `windDown` withdrew the locked team tokens from the Token Dock in the same call, so a dock that refuses withdrawals blocked the holder exit | Fixed: the wind-down makes no Token Dock call. The forfeited tranches stay in `lockedTeam` (outside R) and anyone burns them with `burnLockedTeam()` (keeper sends it after the wind-down; in Flap's vault UI schema too). Not "set to zero then burn" as suggested: zeroing first would count the docked tokens in R and dilute every redemption until the burn; keeping them in `lockedTeam` leaves R and book value the same before and after | `CovenantVault._windDown`, `burnLockedTeam`; `test_D2_*`, invariant 8 (the burn moves neither R nor book value); fork `test_fork_D2_aRefusingTokenDock_doesNotBlockTheExit` |
+| D-3 | If the team makes the vault an operator of its own agent on the ERC-8004 registry, every record the vault writes is refused ("Self-feedback not allowed") and the vault swallowed it silently | Fixed as Flap suggested (the vault cannot stop the approval): `CovenantLens.agentRecord(vault)` returns `vaultIsOperator` (the registry's own `isAuthorizedOrOwner`) and the attempted, recorded and refused outcome counts; the vault's `description()` adds a warning while the approval stands (in the linked display library, no vault bytes); the API's issuer info carries `agentRecord`; the app shows a "Record refused" notice. The rules are unaffected. A new Lens view, not new `issuer()` fields, so Flap's Mini App and other callers of the deployed Lens keep working | `CovenantLens.agentRecord`, `CovenantVaultDisplay._operatorText`; `test_D3_*`; fork `test_fork_D3_anOperatorApprovedVault_isRefusedByTheLiveRegistry_andFlagged` (the live registry refuses, the flag and the count match) |
+| Size | Vault-side fixes had to fit the 173 bytes left | `CovenantVault` is 24,234 of 24,576 bytes after the fixes (342 left): every Token Dock withdrawal goes through one internal call | `forge build --sizes` |
+| Checked | Commission receiver that reverts or burns gas; worst-case poke (982k gas); description length (1,541 bytes); loops over users; refunds | No change needed (Flap's own verdict). Swept again for the same failure classes (a state with no way to a terminal outcome; an external call in front of a holder exit): the raise reaches FAILED or ACTIVE from any Portal behavior; `redeem` calls only the tax token; outcome records are try/catch with bounded gas and no return-data copy; `claimTokens` needs the dock by nature (the tokens are in it) | |
 
 ## Flap pre-audit re-review (F1 to F8)
 

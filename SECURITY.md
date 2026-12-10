@@ -1,7 +1,8 @@
 # Security policy
 
-Covenant is hackathon code (BNB Hack Bangkok, 25 to 27 November 2026). It has had an AI pre-audit and Flap's audit
-bot's review, and the findings are fixed or listed in [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md). It has not had an
+Covenant is hackathon code (BNB Hack Bangkok, 25 to 27 November 2026). It has had an AI pre-audit, Flap's audit
+bot's review and Flap's out-of-gas and denial-of-service check (D-1 to D-3), and the findings are fixed or listed in
+[docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md). It has not had an
 independent human audit. Do not use it with real funds.
 
 ## Supported deployments
@@ -49,5 +50,8 @@ are credited in the changelog unless they ask not to be.
 - [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md): every known item with its status (fixed, accepted, disclosed by design).
 - [docs/DESIGN.md](docs/DESIGN.md): the rules, the formulas and the threat model.
 - `contracts/test/regression/PreAuditRegression.t.sol`: the pre-audit's PoCs, turned into regression tests.
+- `contracts/test/regression/FlapReReview.t.sol` and `FlapDoS.t.sol`: Flap's re-review (F1 to F8) and its DoS check
+  (D-1 to D-3), each scenario with the outcome Flap asked for; the fork versions are in
+  `contracts/test/fork/Covenant.BSC.fork.t.sol`.
 - `contracts/storage-layout/`: the storage layout of the upgradeable contracts; `scripts/check-storage-layout.sh` fails
   on any change.

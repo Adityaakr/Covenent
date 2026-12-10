@@ -223,7 +223,7 @@ Sale price is p0 = Q / A. The pool is seeded with Q_pool = Q * P / A and P token
 
 Treasury starts at T0 = Q - Q_pool, less a buffer of one wei per contributor so the floors in q_i never leave a refund short. Once every refund has been claimed, anyone can call sweepDust() and the leftover buffer goes to the treasury as revenue; refunds stay claimable forever.
 
-If Flap's launch call reverts for any reason, the launcher catches it and moves to FAILED. A failed launch never traps funds.
+If Flap's launch call reverts for any reason, the launcher catches it and moves to FAILED. A failed launch never traps funds. Two guards shape that. Inside the retry window (3 days in production) a refusal leaves the raise RAISING so anyone can retry (L-5), and a launch that ran out of gas reverts the whole call (InsufficientGas), so nobody can fail a healthy raise by sending too little gas. Past the window, a finalize that brings FAIL_GAS_FLOOR (14M gas at the check; a 15M transaction has about 14.65M) treats any failure, out of gas included, as final and moves to FAILED (Flap DoS check D-1). The launch then had 13.78M of gas, about twice what it costs (6.96M on a BNB Chain fork, 7.57M in the worst case Flap built), so the failure is real. A Portal that burns all gas, or answers with megabytes of revert data, cannot keep a raise in RAISING: the launcher keeps at most 256 bytes of the reason.
 
 There is no per-wallet cap, by design: commitments are uncapped, the raise can be oversubscribed, and above the cap every commitment is scaled back pro rata and the excess refunds. Refunds and sale tokens are pull payments (claimRefund on the launcher, claimTokens on the vault), never pushed; the app, the keeper's alerts and the MCP get_claimable tool remind contributors.
 
@@ -319,7 +319,7 @@ If now > lastHeartbeat + 45 days, anyone can call declareAbandoned(). Unclaimed 
 
 The team can also call windDown() to close honestly. Tap accrued up to that moment stays claimable.
 
-Both paths end in WIND_DOWN: no more tap, locked team tokens burned, redemption open with no fee and no deadline.
+Both paths end in WIND_DOWN: no more tap, locked team tokens forfeited, redemption open with no fee and no deadline. The forfeited tranches stay in lockedTeam, outside R, until anyone calls burnLockedTeam(), which burns them from Flap's Token Dock (the keeper sends it right after the wind-down). The wind-down makes no Token Dock call, so a dock that refuses withdrawals cannot block the holder exit, and R and book value are the same before and after the burn (Flap DoS check D-2).
 
 ### Rule 5: disclosure (stretch)
 
@@ -527,7 +527,7 @@ These bind a covenant to a registered agent and write its outcome to the agent's
 
 Identity. Add agentId to Terms, zero for human teams. The launcher factory requires IdentityRegistry.ownerOf(agentId) == teamWallet.
 
-Track record. On abandonment, wind-down or a tranche unlock, the vault calls ReputationRegistry.giveFeedback(agentId, value, 0, "covenant", outcome, "", uri, hash) inside a try and catch. ERC-8004 blocks feedback from the agent's own owner or operators. The vault is neither, so the call is allowed (ERC-8004).
+Track record. On abandonment, wind-down or a tranche unlock, the vault calls ReputationRegistry.giveFeedback(agentId, value, 0, "covenant", outcome, "", uri, hash) inside a try and catch. ERC-8004 blocks feedback from the agent's own owner or operators. The vault is neither, so the call is allowed (ERC-8004), unless the team makes the vault an operator of its agent (setApprovalForAll or approve on the IdentityRegistry). Then every record is refused and the rule still holds; the vault's description() carries a warning, CovenantLens.agentRecord(vault) returns vaultIsOperator and the refused count, and the app flags it (Flap DoS check D-3).
 
 Badge. The covenant sheet shows the agent id, its registration file and the outcomes of its past covenants.
 
@@ -650,7 +650,7 @@ Back in the launcher: vault.fundTreasury{value: Q - Q_pool}(pool), then state be
 
 The keeper's first poke records the sale price in dollars.
 
-If step 2 reverts, nothing after it happened. The launcher moves to FAILED and every commitment is refundable.
+If step 2 reverts, nothing after it happened. The launcher moves to FAILED and every commitment is refundable (inside the retry window a refusal can be retried first; see "The raise").
 
 ### Poke sequence
 
@@ -762,7 +762,7 @@ The floor check uses the Portal's graduationFloorV2 (with our vault factory). A 
 |---|---|---|
 | initialize(hub, creator, terms) payable | Factory | Stores terms. Calls Portal.lockSalt itself with exactly SALT_LOCK_FEE, because Flap requires the locker to be the launcher. |
 | contribute() payable | Anyone | Adds to contributions[msg.sender] and committed while RAISING and before the deadline. |
-| finalize() | Anyone, after the deadline | Under minimum: FAILED. Otherwise settles, launches (sequence above), forwards the treasury. A reverted launch also ends in FAILED. |
+| finalize() | Anyone, after the deadline | Under minimum: FAILED. Otherwise settles, launches (sequence above), forwards the treasury. A reverted launch ends in FAILED once the retry window is over (out of gas included, with FAIL_GAS_FLOOR at the check); inside it the raise stays open for a retry. Send with FINALIZE_GAS_LIMIT (15M). |
 | claimRefund() | Contributor | Pays the full commitment if FAILED, or the unaccepted part if LAUNCHED. |
 | acceptedOf(a), allocationOf(a) | View | q_i and a_i. The vault reads these. |
 | terms(), state(), launching(), token(), vault() | View | Read by the vault factory, the vault and the app. |
@@ -803,7 +803,8 @@ Other surfaces: isQuoteTokenSupported(address(0)) only, factorySpecVersion() ret
 | heartbeat() | Team wallet or Guardian | Resets the abandonment clock. |
 | releaseTeam() | Anyone | Sends unlocked tranches from the Token Dock to the team wallet. |
 | redeem(amount, minOut) | Any holder | Only in EXIT_ROUND or WIND_DOWN. Shown below. |
-| declareAbandoned() | Anyone, after the heartbeat lapses | Forfeits unclaimed tap, burns locked tranches, enters WIND_DOWN. |
+| declareAbandoned() | Anyone, after the heartbeat lapses | Forfeits unclaimed tap and locked tranches, enters WIND_DOWN. No Token Dock call. |
+| burnLockedTeam() | Anyone, after wind-down | Burns the forfeited tranches from the Token Dock. R and book value unchanged. |
 | windDown() | Team wallet or Guardian | Voluntary close. Same end state, accrued tap stays claimable. The vault records who: windDownCause 1 team, 2 Guardian, 3 abandoned, with windDownBy, and emits WindDownCaused(by, cause). |
 | postReport(period, uri, hash) | Team wallet or Guardian | Stretch. Stores the report pointer. Heartbeat (team wallet only). |
 | bookValue(), redeemableSupply(), state(), exitStreak(), trancheProgress(k), owedTeam() (the accrued tap) | View | Drive the covenant sheet. |
@@ -1008,6 +1009,9 @@ The vault holds other people's money under rules that pay out on price. The thre
 | Stale or halted feed | Atlas stops updating | Freshness check fails; no unlock time counts, counters reset after maxStep; the tap keeps the dollar budget at the last verified rate, capped (Flap F5) | During a long outage the tap is priced at an old rate (within the cap); the exit rule keeps running |
 | Reentrancy on payout | Receiver re-enters during a BNB transfer | Ledger updated before transfer, nonReentrant, pull payments only | None known |
 | Trapped raise | Launch reverts after the raise succeeded | Try and catch around the launch, FAILED state, full refunds | None known |
+| Raise stuck in RAISING | The launch always runs out of gas (a Portal that burns all gas), or answers with a huge revert reason | Past the retry window a finalize with FAIL_GAS_FLOOR treats any failure as final; the reason is cut to 256 bytes (Flap DoS D-1) | None known |
+| Exit blocked by the Token Dock | The dock refuses withdrawals, and the wind-down withdrew the locked tranches in the same call | The wind-down only forfeits them; burnLockedTeam() burns them later (Flap DoS D-2) | None known |
+| Hidden track record | The team makes its vault an operator of its own agent, so ERC-8004 refuses every record (Self-feedback not allowed) | The vault cannot prevent the approval; description() warns, CovenantLens.agentRecord flags it and counts refused records, the app shows both (Flap DoS D-3) | The record stays missing from the registry; the outcome is on the vault's events |
 | Vault squatting | Someone deploys at the vault's address first | newVault is onlyHub, as Flap's spec requires | None |
 | Impostor launcher | A contract names our vault factory in its launch | Factory checks the Portal's launcher record and the launching flag | None |
 | Tax on transfer during redeem | Fewer tokens arrive than were sent | Payout uses the measured amount received | None |

@@ -3,11 +3,15 @@ pragma solidity 0.8.26;
 
 import {LibString} from "solady/utils/LibString.sol";
 import {VaultUISchema, VaultMethodSchema, FieldDescriptor, ApproveAction} from "src/flap/IVaultSchemas.sol";
-import {State, Tranche, Terms, ICovenantLauncher} from "src/vault/CovenantTypes.sol";
-import {IERC8004Reputation} from "src/agent/IERC8004.sol";
+import {State, Tranche, Terms, VaultEnv, ICovenantLauncher} from "src/vault/CovenantTypes.sol";
+import {IERC8004Identity, IERC8004Reputation} from "src/agent/IERC8004.sol";
 
 interface ICommissionView {
     function commissionReceiver() external view returns (address);
+}
+
+interface IVaultEnvView {
+    function env() external view returns (VaultEnv memory);
 }
 
 /// @notice Flap's two mandatory vault surfaces, kept out of the vault's own code: the disclosure string
@@ -62,16 +66,47 @@ library CovenantVaultDisplay {
         );
         string memory tokens = string.concat(
             "Team tokens: ",
-            (s.locked / 1e18).toString(),
-            " locked",
-            _multiplesText(s.multiples),
+            _teamTokensText(s),
             ". Sale buyers claim ",
             (s.saleAmount / 1e18).toString(),
             " tokens pro rata. Exit fee ",
             bps(s.exitFeeBps),
             ", kept by the treasury; none at wind-down. No Covenant admin keys. Flap's Guardian can upgrade the vault and launcher, wind the covenant down, lower the tap, post a report and claim the tap to the team wallet."
         );
-        return string.concat(head, team, tokens);
+        return string.concat(head, team, tokens, _operatorText(s.agentId));
+    }
+
+    /// @dev Locked tranches, or after wind-down the forfeited ones still waiting for `burnLockedTeam` (Flap D-2).
+    function _teamTokensText(Snapshot memory s) private pure returns (string memory) {
+        string memory n = (s.locked / 1e18).toString();
+        if (s.state != State.WIND_DOWN) return string.concat(n, " locked", _multiplesText(s.multiples));
+        if (s.locked == 0) return "none left locked";
+        return string.concat(n, " forfeited, out of the redeemable supply until anyone burns them (burnLockedTeam)");
+    }
+
+    /// @dev Flap DoS check D-3: an issuer that makes its own vault an operator of its agent makes the ERC-8004
+    ///      registry refuse every outcome the vault records ("Self-feedback not allowed"), hiding an abandonment from
+    ///      the agent's record. The vault cannot prevent the approval, so its disclosure says so. Runs in the vault's
+    ///      context (delegatecall), so `address(this)` is the vault.
+    function _operatorText(uint256 agentId) private view returns (string memory) {
+        if (agentId == 0) return "";
+        address identity = IVaultEnvView(address(this)).env().identity;
+        if (!vaultIsOperator(identity, address(this), agentId)) return "";
+        return string.concat(
+            " WARNING: the team has made this vault an operator of ERC-8004 agent #",
+            agentId.toString(),
+            ", so the reputation registry refuses every outcome this vault records (unlocks, wind-down, abandonment); each refused one is an OutcomeRecorded event with ok = false."
+        );
+    }
+
+    /// @notice Whether `vault` is the owner or an approved operator of `agentId` on the ERC-8004 IdentityRegistry,
+    ///         which makes the ReputationRegistry refuse its feedback (Flap DoS check D-3). False when the registry
+    ///         is missing, reverts or answers with anything but a 32-byte true.
+    function vaultIsOperator(address identity, address vault, uint256 agentId) public view returns (bool) {
+        if (identity == address(0) || identity.code.length == 0) return false;
+        (bool ok, bytes memory ret) =
+            identity.staticcall(abi.encodeCall(IERC8004Identity.isAuthorizedOrOwner, (vault, agentId)));
+        return ok && ret.length >= 32 && abi.decode(ret, (uint256)) == 1;
     }
 
     /// @dev Flap re-review F8: what the treasury lives on after the tax period.
@@ -326,7 +361,7 @@ library CovenantVaultDisplay {
         s.vaultType = "CovenantVault";
         s.description =
             "Treasury of a Covenant raise. Claim your sale tokens, redeem at book value during an exit round or after wind-down, release unlocked team tokens, or declare abandonment once the team or agent has been silent past its heartbeat.";
-        s.methods = new VaultMethodSchema[](10);
+        s.methods = new VaultMethodSchema[](11);
         s.methods[0] =
             _view("bookValue", "Treasury BNB per redeemable token (after tap owed to the team)", "bookValue", 18);
         s.methods[1] =
@@ -353,6 +388,8 @@ library CovenantVaultDisplay {
             "declareAbandoned", "Open the treasury to holders once the team or agent has stopped (heartbeat lapsed)."
         );
         s.methods[9] = _write("sync", "Recognize revenue that arrived without a call.");
+        s.methods[10] =
+            _write("burnLockedTeam", "After wind-down: burn the forfeited team tranches from the Token Dock.");
     }
 
     function _view(string memory name, string memory desc, string memory out, uint8 dec)

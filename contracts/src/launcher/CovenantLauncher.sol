@@ -49,7 +49,10 @@ string constant COVENANT_SUMMARY_EN =
 ///           never leave the refunds short. Once every refund has been claimed, anyone can sweep what is left of
 ///           the buffer into the vault treasury (`sweepDust`); refunds themselves stay claimable forever.
 ///         Below the minimum, or if the Portal call reverts for any reason, the state is FAILED and every
-///         commitment refunds in full. A failed launch never traps funds.
+///         commitment refunds in full. A failed launch never traps funds: inside the retry window a launch that
+///         ran out of gas reverts the call (a griefer cannot fail a healthy raise by starving it), and past the window
+///         any failure, out of gas included, ends the raise FAILED once a call brings `FAIL_GAS_FLOOR` (Flap DoS
+///         check D-1), so a Portal that burns all gas cannot keep the raise RAISING forever.
 ///         Commitments are not capped per account, by design: an oversubscribed raise settles pro rata and the
 ///         excess refunds. Refunds are pull payments (`claimRefund`), never pushed.
 /// @dev Deployed by `CovenantLauncherFactory` as an ERC1967 beacon proxy. Upgrades: Flap's Guardian only, via the
@@ -90,10 +93,25 @@ contract CovenantLauncher is LauncherBase, Initializable, ReentrancyGuard {
     uint256 public constant LAUNCH_GAS_FLOOR = 12_000_000;
 
     /// @notice The gas limit to send `finalize` with: 15,000,000, the most Flap's vault SDK and flap.sh send on BNB
-    ///         Chain. A transaction with exactly this limit has about 14.9M left at the check, 2.9M over the floor.
+    ///         Chain. A transaction with exactly this limit has about 14.65M left at the check (the beacon proxy keeps
+    ///         1/64), 2.65M over the floor.
     ///         Only the gas used is paid. The app, the API and MCP (`gas` field), the keeper, the agents and the
     ///         scripts all send this limit; it is also in `description()` as `finalizeGasLimit`.
     uint256 public constant FINALIZE_GAS_LIMIT = 15_000_000;
+
+    /// @notice Flap DoS check D-1. Past `launchRetryUntil()`, a `finalize` that still has this much gas at the check
+    ///         ends the raise FAILED on any launch failure, out of gas included, so refunds always open. A launch costs
+    ///         about 7.0M (7.57M in the worst case Flap built), and a call with 14M at the check gives the launch
+    ///         63/64 of it, 13.78M: a launch that runs out there would have run out at any gas a wallet can send, so
+    ///         the failure is real, not a griefer's choice. A `FINALIZE_GAS_LIMIT` transaction has about 14.65M at the
+    ///         check (measured: the least call gas that fails the raise is about 14.31M of the 14.98M it brings).
+    ///         Inside the window, and below this gas, a starved launch still reverts `InsufficientGas` and changes
+    ///         nothing.
+    uint256 public constant FAIL_GAS_FLOOR = 14_000_000;
+
+    /// @dev The most revert data `finalize` copies from a failed launch: past this a hostile Portal's revert data
+    ///      could cost more memory gas than the 1/64 a starved launch leaves for the catch (a return bomb).
+    uint256 internal constant MAX_REASON = 256;
 
     /// @notice True only while the Portal launch call runs. The paired vault factory reads it.
     bool public launching;
@@ -291,7 +309,8 @@ contract CovenantLauncher is LauncherBase, Initializable, ReentrancyGuard {
     ///         Portal and forwards the treasury to the vault in one transaction. If the Portal refuses the launch,
     ///         the raise stays RAISING until `saleDeadline + launchRetryWindow` (L-5: a transient refusal, such as a
     ///         factory Flap has not enabled yet, must not fail it for good) and anyone may retry; a refusal after
-    ///         that window ends in FAILED and every commitment refunds in full. Send with `FINALIZE_GAS_LIMIT` (15M).
+    ///         that window ends in FAILED and every commitment refunds in full. Past the window that includes a launch
+    ///         that ran out of gas, when the call brought `FAIL_GAS_FLOOR` (D-1). Send with `FINALIZE_GAS_LIMIT` (15M).
     function finalize() external nonReentrant {
         if (_state != State.RAISING) revert NotRaising();
         if (block.timestamp < saleDeadline) revert SaleOpen();
@@ -325,15 +344,28 @@ contract CovenantLauncher is LauncherBase, Initializable, ReentrancyGuard {
             treasuryForwarded = treasury;
             _state = State.ACTIVE;
             emit Launched(t, pl, v);
-        } catch (bytes memory reason) {
+        } catch {
+            // The revert data, at most MAX_REASON bytes, so a return bomb cannot starve this block.
+            bytes memory reason;
+            assembly ("memory-safe") {
+                let n := returndatasize()
+                if gt(n, MAX_REASON) { n := MAX_REASON }
+                reason := mload(0x40)
+                mstore(reason, n)
+                returndatacopy(add(reason, 0x20), 0, n)
+                mstore(0x40, add(add(reason, 0x20), and(add(n, 31), not(31))))
+            }
+            uint256 retryUntil = uint256(saleDeadline) + _profile.launchRetryWindow;
+            bool expired = block.timestamp >= retryUntil;
             // A launch that ran out of gas must not be mistaken for one the Portal refused: an attacker could
             // otherwise pick a gas limit that fails a healthy raise. A starved launch leaves only the 1/64 shares
             // each nested frame keeps back; a refusal leaves most of `g`, which is several times the launch cost.
-            if (gasleft() < g / 8) revert InsufficientGas();
+            // D-1: past the retry window, a call that brought FAIL_GAS_FLOOR gave the launch about twice what it
+            // costs, so even an out-of-gas failure is final there and the raise fails with refunds open.
+            if (gasleft() < g / 8 && !(expired && g >= FAIL_GAS_FLOOR)) revert InsufficientGas();
             accepted = 0;
             poolQuote = 0;
-            uint256 retryUntil = uint256(saleDeadline) + _profile.launchRetryWindow;
-            if (block.timestamp < retryUntil) {
+            if (!expired) {
                 launching = false;
                 emit LaunchRefused(reason, retryUntil);
                 return;

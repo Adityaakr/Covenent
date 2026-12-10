@@ -111,6 +111,16 @@ contract CovenantLens {
         uint256 reportsPosted;
     }
 
+    /// @notice Flap DoS check D-3: whether the ERC-8004 registry can take this vault's outcome records, and how many it
+    ///         refused. A separate view (not new `Issuer` fields) so callers built for the deployed Lens keep working.
+    struct AgentRecord {
+        uint256 agentId;
+        bool vaultIsOperator; // the vault is the agent's owner or approved operator: the registry refuses its records
+        uint256 attempted; // outcomes the vault tried to record: one per unlocked tranche, one at wind-down
+        uint256 recorded; // accepted by the registry (`outcomesRecorded`)
+        uint256 refused; // attempted - recorded: each is an OutcomeRecorded event with ok = false
+    }
+
     function status(address launcher) public view returns (Status memory s) {
         ICovenantLauncher l = ICovenantLauncher(launcher);
         Terms memory t = l.terms();
@@ -245,6 +255,31 @@ contract CovenantLens {
             left = left * (BPS - v.tapCapBps()) / BPS;
         }
         d.floorIn12MonthsBpsOfSale = d.floorBpsOfSale * left / BPS;
+    }
+
+    /// @notice Flap DoS check D-3: the agent record this vault writes. `vaultIsOperator` flags a vault the team has
+    ///         made an operator of its own agent (the registry then refuses every record: "Self-feedback not
+    ///         allowed"); `refused` counts the outcomes the registry refused. The vault records an outcome at each
+    ///         tranche unlock and at wind-down, whenever it has an agent id and a reputation registry with code.
+    function agentRecord(address vault) external view returns (AgentRecord memory r) {
+        CovenantVault v = CovenantVault(payable(vault));
+        r.agentId = v.agentId();
+        if (r.agentId == 0) return r;
+        VaultEnv memory e = v.env();
+        if (e.identity != address(0) && e.identity.code.length > 0) {
+            (bool ok, bytes memory ret) =
+                e.identity.staticcall(abi.encodeCall(IERC8004Identity.isAuthorizedOrOwner, (vault, r.agentId)));
+            r.vaultIsOperator = ok && ret.length >= 32 && abi.decode(ret, (uint256)) == 1;
+        }
+        r.recorded = v.outcomesRecorded();
+        if (e.reputation == address(0) || e.reputation.code.length == 0) return r;
+        uint256 n = v.trancheCount();
+        for (uint256 k; k < n; ++k) {
+            (,,, bool unlocked,) = v.trancheProgress(k);
+            if (unlocked) ++r.attempted;
+        }
+        if (v.state() == State.WIND_DOWN) ++r.attempted;
+        r.refused = r.attempted > r.recorded ? r.attempted - r.recorded : 0;
     }
 
     /// @notice The issuer behind a covenant: team wallet, ERC-8004 agent id and record from this vault.

@@ -35,6 +35,8 @@ contract VaultHandler is Test, StackBuilder {
     bool public redemptionLoweredBook;
     bool public untrustedMovedACounter;
     bool public badEdge;
+    bool public burnMovedBook; // D-2: burning the forfeited tranches must not move R or book value
+    uint256 public lockedBurns;
     State public lastState;
     uint256 public calls;
     uint256 public roundsSeen;
@@ -255,6 +257,17 @@ contract VaultHandler is Test, StackBuilder {
         _after();
     }
 
+    /// @dev D-2: anyone burns the forfeited tranches after wind-down, at any time, any number of times.
+    function burnLockedTeam() external {
+        uint256 r0 = v.redeemableSupply();
+        uint256 b0 = v.bookValue();
+        try v.burnLockedTeam() {
+            ++lockedBurns;
+            if (v.redeemableSupply() != r0 || v.bookValue() != b0) burnMovedBook = true;
+        } catch {}
+        _after();
+    }
+
     function _progress() internal view returns (uint256[] memory p) {
         uint256 n = v.trancheCount();
         p = new uint256[](n);
@@ -369,6 +382,13 @@ contract CovenantInvariantTest is CovenantTestBase {
                 vm.toString(h.accrualCount())
             )
         );
+    }
+
+    /// 8. D-2: burning the forfeited team tranches after wind-down moves neither R nor book value, and it only
+    ///    happens once the covenant has ended.
+    function invariant_8_burningForfeitedTranchesMovesNothing() public view {
+        assertFalse(h.burnMovedBook());
+        if (v.state() != State.WIND_DOWN) assertEq(h.lockedBurns(), 0, "only after wind-down");
     }
 
     /// Revenue ledger: the baseline never exceeds the balance, and book value is never negative.

@@ -361,10 +361,20 @@ contract VaultRulesTest is CovenantTestBase {
 
         assertEq(uint8(v.state()), uint8(State.WIND_DOWN));
         assertEq(v.owedTeam(), 0, "unclaimed tap is forfeited to the treasury");
+        // D-2: the forfeited tranches stay out of R until anyone burns them in a separate call.
+        assertEq(v.lockedTeam(), 250_000_000 ether, "forfeited, not yet burned");
+        assertEq(token.balanceOf(DEAD), 0, "no Token Dock call in the wind-down");
+        assertEq(v.redeemableSupply(), r, "forfeiting locked tokens leaves R unchanged");
+        assertGt(v.bookValue(), b, "the forfeited tap raises book value");
+        uint256 b1 = v.bookValue();
+        vm.prank(stranger);
+        v.burnLockedTeam();
         assertEq(v.lockedTeam(), 0);
         assertEq(token.balanceOf(DEAD), 250_000_000 ether, "locked team tokens burned");
         assertEq(v.redeemableSupply(), r, "burning locked tokens leaves R unchanged");
-        assertGt(v.bookValue(), b, "the forfeited tap raises book value");
+        assertEq(v.bookValue(), b1, "and book value");
+        vm.expectRevert(CovenantVault.NothingToClaim.selector);
+        v.burnLockedTeam();
 
         // Redemption is open with no fee and no deadline.
         vm.warp(block.timestamp + 365 days);
